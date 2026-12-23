@@ -73,17 +73,22 @@ jobs:
         id: fetch
         continue-on-error: true
         run: python3 market_fetch.py --market US
+      - name: Fetch US opportunity snapshot
+        id: opportunity
+        if: always()
+        continue-on-error: true
+        run: python3 opportunity_fetch.py
       - name: Commit US snapshot
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market-auto.json
+          git add data/market-auto.json data/opportunity.json
           git diff --cached --quiet || git commit -m "chore: update US market snapshot"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push
       - name: Surface fetch failure (after commit is safely pushed)
-        if: steps.fetch.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.opportunity.outcome == 'failure'
         run: |
           echo "抓取脚本本次报告了错误，已经把 fetch_errors 记录并提交到 data/market-auto.json，前端会显示醒目提醒。这一步只是让本次 workflow 在列表里显示为失败，方便你注意到——具体原因请看上面 'Fetch US snapshot' 步骤的日志。"
           exit 1

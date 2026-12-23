@@ -1,0 +1,253 @@
+{
+ "market": {
+  "score": 23,
+  "tier": "平常",
+  "parts": [
+   9.7,
+   3.9,
+   9.1
+  ],
+  "drawdown": 5.8,
+  "vix5": 18.9,
+  "sectorsBelow": 4,
+  "sectorsTotal": 11,
+  "spClose": 7363.65,
+  "date": "2026-12-23"
+ },
+ "sectors": {
+  "date": "2026-12-23",
+  "top": [
+   {
+    "code": "XLE",
+    "name": "能源",
+    "ret12": 44.1,
+    "ret6": 16.1,
+    "above200": true
+   },
+   {
+    "code": "XLV",
+    "name": "医疗保健",
+    "ret12": 18.3,
+    "ret6": 18.0,
+    "above200": true
+   },
+   {
+    "code": "XLP",
+    "name": "必需消费",
+    "ret12": 16.3,
+    "ret6": 6.3,
+    "above200": true
+   }
+  ],
+  "all": [
+   {
+    "code": "XLE",
+    "name": "能源",
+    "ret12": 44.1,
+    "ret6": 16.1,
+    "above200": true
+   },
+   {
+    "code": "XLV",
+    "name": "医疗保健",
+    "ret12": 18.3,
+    "ret6": 18.0,
+    "above200": true
+   },
+   {
+    "code": "XLP",
+    "name": "必需消费",
+    "ret12": 16.3,
+    "ret6": 6.3,
+    "above200": true
+   },
+   {
+    "code": "XLK",
+    "name": "科技",
+    "ret12": 15.8,
+    "ret6": -8.9,
+    "above200": false
+   },
+   {
+    "code": "XLRE",
+    "name": "房地产",
+    "ret12": 15.5,
+    "ret6": 2.0,
+    "above200": true
+   },
+   {
+    "code": "XLB",
+    "name": "原材料",
+    "ret12": 11.2,
+    "ret6": -2.7,
+    "above200": false
+   },
+   {
+    "code": "XLI",
+    "name": "工业",
+    "ret12": 9.5,
+    "ret6": -6.1,
+    "above200": false
+   },
+   {
+    "code": "XLU",
+    "name": "公用事业",
+    "ret12": 5.3,
+    "ret6": -3.4,
+    "above200": false
+   },
+   {
+    "code": "XLF",
+    "name": "金融",
+    "ret12": 3.1,
+    "ret6": 4.0,
+    "above200": true
+   },
+   {
+    "code": "XLC",
+    "name": "通信服务",
+    "ret12": 1.5,
+    "ret6": 10.0,
+    "above200": true
+   },
+   {
+    "code": "XLY",
+    "name": "非必需消费",
+    "ret12": -1.9,
+    "ret6": 3.2,
+    "above200": true
+   }
+  ]
+ },
+ "stocks": {
+  "date": "2026-12-23",
+  "checked": 387,
+  "stats": {
+   "跌幅不够": 334,
+   "入围": 6,
+   "三年业绩没过": 13,
+   "缺财报数据": 21,
+   "不够便宜": 8,
+   "最新一季变差": 5
+  },
+  "list": [
+   {
+    "code": "DECK",
+    "name": "Deckers Brands",
+    "price": 75.41,
+    "drawdown": 65,
+    "rank5y": 100,
+    "fcfYield": 10.3,
+    "rev3y": 51,
+    "qRev": 3,
+    "qNi": 17,
+    "quarter": "2026Q3",
+    "review": {
+     "date": "2026-12-23",
+     "ok": false,
+     "note": "10 月下调全年销售指引",
+     "url": "https://finance.yahoo.com/markets/stocks/articles/hoka-ugg-shoes-owner-deckers-130632984.html"
+    }
+   },
+   {
+    "code": "ADBE",
+    "name": "Adobe Inc.",
+    "price": 204.12,
+    "drawdown": 68,
+    "rank5y": 98,
+    "fcfYield": 9.8,
+    "rev3y": 35,
+    "qRev": 13,
+    "qNi": 3,
+    "quarter": "2026Q3",
+    "review": {
+     "date": "2026-12-23",
+     "ok": false,
+     "note": "2027 财年营收指引低于预期，扣掉多出的一周约只增 3%",
+     "url": "https://www.fool.com/earnings/call-transcripts/2026/12/10/adobe-adbe-q4-2026-earnings-call-transcript/"
+    }
+   },
+   {
+    "code": "TMUS",
+    "name": "T-Mobile US",
+    "price": 169.65,
+    "drawdown": 37,
+    "rank5y": 95,
+    "fcfYield": 9.4,
+    "rev3y": 11,
+    "qRev": 7,
+    "qNi": 27,
+    "quarter": "2026Q3",
+    "review": {
+     "date": "2026-12-23",
+     "ok": true,
+     "note": "10 月财报上调全年利润和现金流指引；风险是负债高、SpaceX 可能进入手机业务",
+     "url": "https://www.sec.gov/Archives/edgar/data/0001283699/000128369926000128/tmus09302026ex992.htm"
+    }
+   },
+   {
+    "code": "CRM",
+    "name": "Salesforce",
+    "price": 153.67,
+    "drawdown": 58,
+    "rank5y": 100,
+    "fcfYield": 8.6,
+    "rev3y": 32,
+    "qRev": 13,
+    "qNi": -2,
+    "quarter": "2026Q3",
+    "review": {
+     "date": "2026-12-23",
+     "ok": true,
+     "note": "12 月财报上调全年营收指引；风险是四季度指引略低于预期、AI 可能冲击软件收费",
+     "url": "https://investor.salesforce.com/news/news-details/2026/Salesforce-Delivers-Record-Third-Quarter-Fiscal-2027-Results/default.aspx"
+    }
+   },
+   {
+    "code": "INTU",
+    "name": "Intuit",
+    "price": 276.37,
+    "drawdown": 65,
+    "rank5y": 97,
+    "fcfYield": 5.6,
+    "rev3y": 48,
+    "qRev": 12,
+    "qNi": 56,
+    "quarter": "2026Q3",
+    "review": {
+     "date": "2026-12-23",
+     "ok": false,
+     "note": "11 月下调全年营收指引",
+     "url": "https://sec-api.io/insights/intuit-intu-q1-fy2027-earnings-revenue-4-35bn-operating-income-63-3-68bn-mailchimp-sale-sec-filing-analysis"
+    }
+   },
+   {
+    "code": "LII",
+    "name": "Lennox International",
+    "price": 351.7,
+    "drawdown": 47,
+    "rank5y": 98,
+    "fcfYield": 5.0,
+    "rev3y": 10,
+    "qRev": 10,
+    "qNi": -15,
+    "quarter": "2026Q3",
+    "review": {
+     "date": "2026-12-23",
+     "ok": false,
+     "note": "10 月下调全年营收、每股收益和现金流指引",
+     "url": "https://www.sec.gov/Archives/edgar/data/0001069202/000106920226000094/lii-20260930xexx991pressre.htm"
+    }
+   }
+  ]
+ },
+ "sectorReview": {
+  "date": "2026-12-23",
+  "XLE": "机构看法分歧：Truist、Schwab 看好；市场预计 2027 年行业盈利下滑约 12%，涨幅已大",
+  "XLV": "几家 2027 展望里最一致看好，预计盈利增长约 22%",
+  "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
+ },
+ "schema": 1,
+ "generated_at": "2026-12-23T20:16:34+00:00",
+ "errors": []
+}

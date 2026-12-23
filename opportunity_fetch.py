@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""美股「约五年一遇」机会快照 → data/opportunity.json
+
+只用免费公开数据，不调用 AI：
+- 大盘分、板块：Yahoo 日线，每次运行都更新。
+- 个股：标普 500 名单（维基百科）+ Yahoo 周线 + SEC 财报，6 天内抓过就跳过。
+- data/opportunity-review.json 是人工联网核实的结论；没核实或过期的个股只标「待核实」。
+任何一块抓取失败都保留上一份并记进 errors，不用默认值冒充数据。
+规则依据与回测见 README「机会页」。
+"""
+import html, json, os, re, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timezone
+from urllib.request import Request, urlopen
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, 'data', 'opportunity.json')
+REVIEW = os.path.join(ROOT, 'data', 'opportunity-review.json')
+SECTORS = [('XLK', '科技'), ('XLF', '金融'), ('XLE', '能源'), ('XLV', '医疗保健'), ('XLY', '非必需消费'), ('XLP', '必需消费'),
+           ('XLI', '工业'), ('XLB', '原材料'), ('XLU', '公用事业'), ('XLRE', '房地产'), ('XLC', '通信服务')]
+SKIP_SECTORS = ('Financials', 'Real Estate')  # 现金流口径和普通公司不可比
+REV = ('RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues')
+OCF = 'NetCashProvidedByUsedInOperatingActivities'
+CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
+SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
+STOCK_DAYS, REVIEW_DAYS = 6, 100
+
+
+def get(url, ua='Mozilla/5.0', tries=3):
+    for i in range(tries):
+        try:
+            with urlopen(Request(url, headers={'User-Agent': ua}), timeout=30) as r:
+                return r.read().decode('utf-8')
+        except Exception:
+            if i == tries - 1:
+                raise
+            time.sleep(2 * (i + 1))
+
+
+def clamp(v, a, b):
+    return max(a, min(b, v))
+
+
+def daily(symbol, span):
+    r = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=1d' % (symbol.replace('^', '%5E'), span)))['chart']['result'][0]
+    close = r['indicators']['quote'][0]['close']
+    adj = (r['indicators'].get('adjclose') or [{}])[0].get('adjclose') or close
+    rows = [(t, c, a) for t, c, a in zip(r['timestamp'], close, adj) if c is not None and a is not None]
+    if len(rows) < 260:
+        raise RuntimeError('%s 只有 %d 天行情' % (symbol, len(rows)))
+    return rows
+
+
+def market_score(drawdown, vix5, below):
+    """深度 50 + 恐慌 25 + 普跌 25；75 分以上在 1999 年以来出现过 5 段。"""
+    parts = (50 * clamp(drawdown / .30, 0, 1), 25 * clamp((vix5 - 15) / 25, 0, 1), 25 * clamp(below, 0, 1))
+    return round(sum(parts)), [round(p, 1) for p in parts]
+
+
+def tier(score):
+    return '约五年一遇' if score >= 75 else ('明显下跌' if score >= 50 else '平常')
+
+
+def pick_sectors(rows):
+    """过去 12 个月总回报最高的 3 个，且在 200 日均线上方；不够就少给。"""
+    return [r for r in sorted(rows, key=lambda r: -r['ret12'])[:3] if r['above200']]
+
+
+def market_and_sectors():
+    with ThreadPoolExecutor(3) as ex:
+        sp, vix, *etf = ex.map(lambda a: daily(*a), [('^GSPC', '5y'), ('^VIX', '2y')] + [(s, '2y') for s, _ in SECTORS])
+    rows = []
+    for (sym, name), d in zip(SECTORS, etf):
+        adj = [x[2] for x in d]
+        rows.append({'code': sym, 'name': name, 'ret12': round((adj[-1] / adj[-253] - 1) * 100, 1),
+                     'ret6': round((adj[-1] / adj[-127] - 1) * 100, 1), 'above200': adj[-1] > sum(adj[-200:]) / 200})
+    closes = [x[1] for x in sp]
+    dd = 1 - closes[-1] / max(closes)
+    v5 = sum(x[1] for x in vix[-5:]) / 5
+    below = sum(not r['above200'] for r in rows) / len(rows)
+    score, parts = market_score(dd, v5, below)
+    asof = datetime.fromtimestamp(sp[-1][0], timezone.utc).strftime('%Y-%m-%d')
+    return ({'score': score, 'tier': tier(score), 'parts': parts, 'drawdown': round(dd * 100, 1), 'vix5': round(v5, 1),
+             'sectorsBelow': sum(not r['above200'] for r in rows), 'sectorsTotal': len(rows), 'spClose': round(closes[-1], 2), 'date': asof},
+            {'date': asof, 'top': pick_sectors(rows), 'all': sorted(rows, key=lambda r: -r['ret12'])})
+
+
+def constituents():
+    page = get('https://en.wikipedia.org/wiki/List_of_S%26P_500_companies')
+    table = page[page.index('id="constituents"'):]
+    rows = []
+    for tr in re.split(r'<tr[^>]*>', table[:table.index('</table>')])[2:]:
+        c = [html.unescape(re.sub(r'<[^>]+>', '', x)).strip() for x in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+        if len(c) >= 7 and re.fullmatch(r'[A-Z.]{1,6}', c[0]) and c[6].isdigit():
+            rows.append({'code': c[0].replace('.', '-'), 'name': c[1], 'sector': c[2], 'cik': str(int(c[6]))})
+    if len(rows) < 450:
+        raise RuntimeError('标普 500 名单只解析到 %d 家' % len(rows))
+    return rows
+
+
+def frame(tag, period, unit='USD'):
+    try:
+        d = json.loads(get('https://data.sec.gov/api/xbrl/frames/us-gaap/%s/%s/%s.json' % (tag, unit, period), 'stock-analyze-research/1.0'))
+    except Exception as e:
+        if getattr(e, 'code', None) == 404:
+            return {}   # 该季度还没人申报
+        raise
+    return {str(x['cik']): x['val'] for x in d['data']}
+
+
+def past_quarters(today, n):
+    y, q, out = today.year, (today.month - 1) // 3, []
+    for _ in range(n):
+        if q == 0:
+            y, q = y - 1, 4
+        out.append((y, q))
+        q -= 1
+    return out
+
+
+def evaluate(price, f):
+    """返回 (结果字典或 None, 没过的原因)。f 是这家公司的财务数字。"""
+    peak = 0
+    dds = []
+    for p in price:
+        peak = max(peak, p)
+        dds.append(1 - p / peak)
+    dd, rank = dds[-1], sum(x <= dds[-1] for x in dds) / len(dds)
+    if dd < .35 or rank < .90:
+        return None, '跌幅不够'
+    if any(v is None for v in f['ni'] + f['ocf'] + f['rev'] + [f['capex'], f['sbc'], f['shares'], f['qrev'], f['qrev0'], f['qni'], f['qni0']]):
+        return None, '缺财报数据'
+    if min(f['ni']) <= 0 or min(f['ocf']) <= 0 or f['rev'][1] < f['rev'][0] * 1.1 or f['ni'][-1] < f['ni'][0] * .9:
+        return None, '三年业绩没过'
+    if f['qrev'] < f['qrev0'] or f['qni'] <= 0 or f['qni0'] <= 0 or f['qni'] < f['qni0'] * .8:
+        return None, '最新一季变差'
+    y = (f['ocf'][-1] - f['capex'] - f['sbc']) / (f['shares'] * price[-1])
+    if y < .05:
+        return None, '不够便宜'
+    return {'price': round(price[-1], 2), 'drawdown': round(dd * 100), 'rank5y': round(rank * 100), 'fcfYield': round(y * 100, 1),
+            'rev3y': round((f['rev'][1] / f['rev'][0] - 1) * 100), 'qRev': round((f['qrev'] / f['qrev0'] - 1) * 100),
+            'qNi': round((f['qni'] / f['qni0'] - 1) * 100), 'quarter': f['quarter']}, ''
+
+
+def screen_stocks(today):
+    names = [r for r in constituents() if r['sector'] not in SKIP_SECTORS]
+    codes = [r['code'] for r in names]
+    price = {}
+    with ThreadPoolExecutor(3) as ex:
+        for d in ex.map(lambda c: json.loads(get('https://query1.finance.yahoo.com/v8/finance/spark?symbols=%s&range=5y&interval=1wk' % ','.join(c))),
+                        [codes[i:i + 20] for i in range(0, len(codes), 20)]):
+            for k, v in d.items():
+                price[k] = [x for x in (v.get('close') or []) if x]
+    if sum(len(p) >= 200 for p in price.values()) < 300:
+        raise RuntimeError('个股行情只拿到 %d 只' % len(price))
+    y1 = today.year - 1
+    years, quarters = range(y1 - 4, y1 + 1), past_quarters(today, 3)
+    jobs = [(t, 'CY%d' % y, 'USD') for y in years for t in ('NetIncomeLoss', OCF, *REV)] + [(t, 'CY%d' % y, 'USD') for y in (y1 - 1, y1) for t in (CAPEX, 'ShareBasedCompensation')]
+    for y, q in quarters:
+        jobs += [(t, 'CY%dQ%d' % (yy, q), 'USD') for yy in (y, y - 1) for t in ('NetIncomeLoss', *REV)] + [(SHARES, 'CY%dQ%d' % (y, q), 'shares')]
+    jobs = list(dict.fromkeys(jobs))
+    with ThreadPoolExecutor(4) as ex:   # SEC 限每秒 10 次
+        F = dict(zip([j[:2] for j in jobs], ex.map(lambda j: frame(*j), jobs)))
+    val = lambda tag, per, c: F.get((tag, per), {}).get(c)
+    rev = lambda per, c: val(REV[0], per, c) or val(REV[1], per, c)
+    out, stats = [], {}
+    for r in names:
+        p, c = price.get(r['code'], []), r['cik']
+        if len(p) < 200:
+            continue
+        y = next((k for k in (y1, y1 - 1) if val('NetIncomeLoss', 'CY%d' % k, c) is not None), y1)
+        f = {'ni': [val('NetIncomeLoss', 'CY%d' % k, c) for k in (y - 2, y - 1, y)], 'ocf': [val(OCF, 'CY%d' % k, c) for k in (y - 2, y - 1, y)],
+             'rev': [rev('CY%d' % (y - 3), c), rev('CY%d' % y, c)], 'capex': val(CAPEX, 'CY%d' % y, c), 'sbc': val('ShareBasedCompensation', 'CY%d' % y, c),
+             'shares': next((v for v in (val(SHARES, 'CY%dQ%d' % q, c) for q in quarters) if v), None), 'qrev': None, 'qrev0': None, 'qni': None, 'qni0': None, 'quarter': ''}
+        for a, q in quarters:
+            got = (rev('CY%dQ%d' % (a, q), c), rev('CY%dQ%d' % (a - 1, q), c), val('NetIncomeLoss', 'CY%dQ%d' % (a, q), c), val('NetIncomeLoss', 'CY%dQ%d' % (a - 1, q), c))
+            if None not in got:
+                f.update(qrev=got[0], qrev0=got[1], qni=got[2], qni0=got[3], quarter='%dQ%d' % (a, q))
+                break
+        res, why = evaluate(p, f)
+        stats[why or '入围'] = stats.get(why or '入围', 0) + 1
+        if res:
+            out.append({'code': r['code'], 'name': r['name'], **res})
+    return {'date': today.isoformat(), 'checked': sum(stats.values()), 'stats': stats, 'list': sorted(out, key=lambda x: -x['fcfYield'])}
+
+
+def apply_review(stocks, review, today):
+    for s in stocks.get('list', []):
+        v = (review.get('stocks') or {}).get(s['code'])
+        fresh = v and (today - date.fromisoformat(v['date'])).days <= REVIEW_DAYS
+        s['review'] = v if fresh else None
+    return stocks
+
+
+def main():
+    today = datetime.now(timezone.utc).date()
+    try:
+        with open(OUT, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    errors = []
+    try:
+        data['market'], data['sectors'] = market_and_sectors()
+    except Exception as e:
+        errors.append('大盘与板块：%s' % e)
+    old = (data.get('stocks') or {}).get('date')
+    if '--stocks' in sys.argv or not old or (today - date.fromisoformat(old)).days >= STOCK_DAYS:
+        try:
+            data['stocks'] = screen_stocks(today)
+        except Exception as e:
+            errors.append('个股：%s' % e)
+    try:
+        with open(REVIEW, encoding='utf-8') as f:
+            review = json.load(f)
+        data['sectorReview'] = review.get('sectors') or {}
+        if data.get('stocks'):
+            apply_review(data['stocks'], review, today)
+    except Exception as e:
+        errors.append('核实记录：%s' % e)
+    data.update(schema=1, generated_at=datetime.now(timezone.utc).isoformat(timespec='seconds'), errors=errors)
+    with open(OUT + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(OUT + '.tmp', OUT)
+    print(json.dumps({'errors': errors, 'score': (data.get('market') or {}).get('score'), 'stocks': len((data.get('stocks') or {}).get('list', []))}, ensure_ascii=False))
+    return 2 if errors else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
