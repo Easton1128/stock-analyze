@@ -11,7 +11,7 @@
   "vix5": 18.9,
   "sectorsBelow": 4,
   "sectorsTotal": 11,
-  "spClose": 7362.43,
+  "spClose": 7364.18,
   "date": "2026-12-23"
  },
  "sectors": {
@@ -64,22 +64,22 @@
    {
     "code": "XLK",
     "name": "科技",
-    "ret12": 15.7,
-    "ret6": -9.0,
+    "ret12": 15.8,
+    "ret6": -8.9,
     "above200": false
    },
    {
     "code": "XLRE",
     "name": "房地产",
     "ret12": 15.6,
-    "ret6": 2.1,
+    "ret6": 2.0,
     "above200": true
    },
    {
     "code": "XLB",
     "name": "原材料",
     "ret12": 11.4,
-    "ret6": -2.6,
+    "ret6": -2.5,
     "above200": false
    },
    {
@@ -100,7 +100,7 @@
     "code": "XLF",
     "name": "金融",
     "ret12": 3.2,
-    "ret6": 4.1,
+    "ret6": 4.0,
     "above200": true
    },
    {
@@ -135,7 +135,7 @@
     "code": "DECK",
     "name": "Deckers Brands",
     "cik": "910521",
-    "price": 75.13,
+    "price": 75.15,
     "drawdown": 65,
     "rank5y": 100,
     "fcfYield": 10.4,
@@ -157,7 +157,7 @@
     "code": "ADBE",
     "name": "Adobe Inc.",
     "cik": "796343",
-    "price": 204.54,
+    "price": 204.49,
     "drawdown": 68,
     "rank5y": 98,
     "fcfYield": 9.8,
@@ -179,7 +179,7 @@
     "code": "TMUS",
     "name": "T-Mobile US",
     "cik": "1283699",
-    "price": 170.3,
+    "price": 170.37,
     "drawdown": 37,
     "rank5y": 94,
     "fcfYield": 9.4,
@@ -201,7 +201,7 @@
     "code": "INTU",
     "name": "Intuit",
     "cik": "896878",
-    "price": 277.48,
+    "price": 277.61,
     "drawdown": 65,
     "rank5y": 96,
     "fcfYield": 8.9,
@@ -223,7 +223,7 @@
     "code": "CRM",
     "name": "Salesforce",
     "cik": "1108524",
-    "price": 153.65,
+    "price": 153.69,
     "drawdown": 58,
     "rank5y": 100,
     "fcfYield": 8.6,
@@ -245,7 +245,7 @@
     "code": "FICO",
     "name": "Fair Isaac",
     "cik": "814547",
-    "price": 625.16,
+    "price": 624.5,
     "drawdown": 74,
     "rank5y": 99,
     "fcfYield": 6.2,
@@ -267,7 +267,7 @@
     "code": "LII",
     "name": "Lennox International",
     "cik": "1069202",
-    "price": 351.49,
+    "price": 351.1,
     "drawdown": 47,
     "rank5y": 98,
     "fcfYield": 5.0,
@@ -294,7 +294,7 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-23T20:33:46+00:00",
+ "generated_at": "2026-12-23T20:35:47+00:00",
  "errors": [],
  "log": [
   {
@@ -303,7 +303,7 @@
    "name": "T-Mobile US",
    "date": "2026-12-23",
    "done": false,
-   "price": 170.29,
+   "price": 170.33,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -314,7 +314,7 @@
    "name": "Salesforce",
    "date": "2026-12-23",
    "done": false,
-   "price": 153.68,
+   "price": 153.7,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -325,7 +325,7 @@
    "name": "Deckers Brands",
    "date": "2026-12-23",
    "done": false,
-   "price": 75.09,
+   "price": 75.15,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -336,7 +336,7 @@
    "name": "Adobe Inc.",
    "date": "2026-12-23",
    "done": false,
-   "price": 204.6,
+   "price": 204.54,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -347,7 +347,7 @@
    "name": "Intuit",
    "date": "2026-12-23",
    "done": false,
-   "price": 277.54,
+   "price": 277.56,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -358,7 +358,7 @@
    "name": "Lennox International",
    "date": "2026-12-23",
    "done": false,
-   "price": 351.4,
+   "price": 351.1,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -369,7 +369,7 @@
    "name": "能源",
    "date": "2026-12-23",
    "done": false,
-   "price": 61.45,
+   "price": 61.44,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -380,7 +380,7 @@
    "name": "医疗保健",
    "date": "2026-12-23",
    "done": false,
-   "price": 179.57,
+   "price": 179.49,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -391,7 +391,7 @@
    "name": "必需消费",
    "date": "2026-12-23",
    "done": false,
-   "price": 88.27,
+   "price": 88.25,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -402,10 +402,13 @@
    "name": "Fair Isaac",
    "date": "2026-12-23",
    "done": false,
-   "price": 625.16,
+   "price": 624.5,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
   }
- ]
+ ],
+ "alerts": {
+  "asked": {}
+ }
 }
