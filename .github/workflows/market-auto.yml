@@ -64,6 +64,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # 手动触发时 A 股任务刚提交过，要取最新提交，否则合并冲突
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
@@ -77,7 +79,7 @@ jobs:
         id: opportunity
         if: always()
         continue-on-error: true
-        run: python3 opportunity_fetch.py
+        run: python3 opportunity_fetch.py ${{ github.event_name == 'workflow_dispatch' && '--stocks' || '' }}
       - name: Commit US snapshot
         if: always()
         run: |
