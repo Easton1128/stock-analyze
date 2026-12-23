@@ -682,6 +682,7 @@
 
 <!-- ============ SCREEN 1: 计算器 ============ -->
 <div class="screen" id="screen-calc">
+  <div id="lfCalcBanner"></div>
 
   <div class="segmented" id="calcModeSeg">
     <button class="active" data-mode="buy">买入测算</button>
@@ -1595,6 +1596,70 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
   </div>
 </div>
 
+<!-- ============ SCREEN: 月检（低频模式，只算本机数据，不调用 AI） ============ -->
+<div class="screen" id="screen-lowfreq">
+  <div class="card">
+    <div class="card-title">本月状态 <span class="tag">仅美元持仓 · 不耗 token</span></div>
+    <div id="lfStatus"></div>
+    <div class="result-grid">
+      <div class="result-cell"><div class="rlabel">本月成交 / 上限</div><div class="rvalue" id="lf_monthTrades">--</div></div>
+      <div class="result-cell"><div class="rlabel">下次月检</div><div class="rvalue" id="lf_nextReview">--</div></div>
+      <div class="result-cell"><div class="rlabel">总额（持仓+现金）</div><div class="rvalue" id="lf_total">--</div></div>
+      <div class="result-cell"><div class="rlabel">超出区间</div><div class="rvalue" id="lf_outCount">--</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">第 1 步：填现价和现金 <span class="tag">一个月一次</span></div>
+    <div id="lfPriceList"></div>
+    <div class="row2" style="margin-top:12px;">
+      <div class="field"><label>账户现金 <span class="unit">$</span></label><input type="number" id="lf_cash" min="0" step="1" inputmode="decimal" placeholder="0"></div>
+      <div class="field"><label>本月新增 <span class="unit">$</span></label><input type="number" id="lf_contrib" min="0" step="1" inputmode="decimal" placeholder="0"></div>
+    </div>
+    <button class="btn" id="btnLfPrices">保存并重算</button>
+  </div>
+
+  <div class="card">
+    <div class="card-title">第 2 步：看偏离 <span class="tag" id="lfBandTag"></span></div>
+    <div id="lfRows"></div>
+    <div class="helper" style="margin-top:8px;">“可补”只把现金按缺口比例分给低于目标的项，不含卖出，也不代表应该买。目标和区间由你自己定，这里只做算术，不是投资建议。</div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">第 3 步：完成月检</div>
+    <div class="btn-row">
+      <button class="btn" id="btnLfDone">记为已月检</button>
+      <button class="btn secondary" id="btnLfCopy">复制摘要给 AI</button>
+    </div>
+    <div class="helper" style="margin-top:8px;">摘要只有几行，不含金额，需要 AI 复核时再贴。平时不用。</div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">成交频率体检 <span class="tag">近 12 个月 · 美元</span></div>
+    <div class="result-grid" style="margin-top:0;">
+      <div class="result-cell"><div class="rlabel">买卖笔数</div><div class="rvalue" id="lf_yearTrades">--</div></div>
+      <div class="result-cell"><div class="rlabel">持有天数中位数</div><div class="rvalue" id="lf_medianHold">--</div></div>
+      <div class="result-cell"><div class="rlabel">短于最短持有期</div><div class="rvalue" id="lf_shortCount">--</div></div>
+      <div class="result-cell"><div class="rlabel">平均盈 / 平均亏</div><div class="rvalue" id="lf_avgWinLoss">--</div></div>
+    </div>
+    <div class="helper" style="margin-top:8px;">按你录入的买入日和卖出日计算；事后补录的交易，持有天数会偏短。</div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">我的规则 <span class="tag">只存本机，不上传 GitHub</span></div>
+    <div class="field"><label>目标占比 <span class="unit">每行：代码 百分比</span></label>
+      <textarea id="lf_targets" rows="4" placeholder="代码A 60&#10;代码B 20" style="width:100%; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:11px 12px; border-radius:9px;"></textarea>
+      <div class="helper">合计不超过 100，剩下的算现金。</div></div>
+    <div class="row2">
+      <div class="field"><label>允许偏离 <span class="unit">百分点</span></label><input type="number" id="lf_band" min="1" max="50" step="1"></div>
+      <div class="field"><label>每月成交上限 <span class="unit">笔</span></label><input type="number" id="lf_maxTrades" min="0" max="100" step="1"></div>
+      <div class="field"><label>最短持有 <span class="unit">天</span></label><input type="number" id="lf_minHold" min="0" max="3650" step="1"></div>
+      <div class="field"><label>月检间隔 <span class="unit">天</span></label><input type="number" id="lf_interval" min="7" max="365" step="1"></div>
+    </div>
+    <button class="btn" id="btnLfSave">保存规则</button>
+  </div>
+</div>
+
 <!-- ============ SCREEN: 周报 ============ -->
 <div class="screen" id="screen-weekly">
   <div class="card">
@@ -1661,6 +1726,10 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
   <button class="tab-btn active" data-screen="cockpit">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
     驾驶舱
+  </button>
+  <button class="tab-btn" data-screen="lowfreq">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    月检
   </button>
   <button class="tab-btn" data-screen="calc">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="12" x2="8" y2="12"/><line x1="12" y1="12" x2="12" y2="12"/><line x1="16" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="12" y1="16" x2="12" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/></svg>
@@ -1821,6 +1890,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     if(typeof renderMarketHistoryUS==='function') renderMarketHistoryUS();
     if(typeof renderWeekly==='function'){ try{ renderWeekly(); }catch(e){} }
     if(typeof renderCockpit==='function'){ try{ renderCockpit(); }catch(e){} }
+    renderLowFreq();
   }
   function showLoading(on){
     var el = document.getElementById('loadingOverlay');
@@ -2022,6 +2092,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
       if(btn.dataset.screen==='portfolio'){ renderPortfolio(); }
       if(btn.dataset.screen==='weekly'){ renderWeekly(); }
       if(btn.dataset.screen==='cockpit'){ renderCockpit(); }
+      if(btn.dataset.screen==='lowfreq' || btn.dataset.screen==='calc'){ renderLowFreq(); }
     });
   });
 
@@ -3848,7 +3919,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     }, null, 0);
   }
   document.getElementById('btnExportFile').addEventListener('click', function(){
-    var payload = buildExportPayload();
+    var payload = lfWithRules(buildExportPayload());
     var blob = new Blob([payload], {type:'application/json'});
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -3859,7 +3930,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     toast('备份文件已下载，请传输到另一台设备后导入');
   });
   document.getElementById('btnCopyBackup').addEventListener('click', function(){
-    var payload = buildExportPayload();
+    var payload = lfWithRules(buildExportPayload());
     var done = function(){ toast('备份文本已复制，去另一台设备粘贴导入即可'); };
     var fail = function(){
       // 剪贴板API不可用时的兜底：把文本放进粘贴框方便手动全选复制
@@ -3896,6 +3967,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
         state.positions = data.positions || [];
         marketHistoryA = data.marketHistoryA || [];
         marketHistoryUS = data.marketHistoryUS || [];
+        if(data.lowfreq && typeof data.lowfreq==='object'){ lf = lfClean(data.lowfreq); lfStore(); }
         migrateState();
         touchMeta();
         saveSettings(true); savePositions(); saveMarketHistoryA(); saveMarketHistoryUS();
@@ -5033,6 +5105,161 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     renderMainlineBannersA(heat);
     renderPortfolio();
     toast('已应用到仓位建议并保存今日记录');
+  });
+
+  // ==================== 月检（低频模式） ====================
+  // 独立存一个键，不放进 state.settings：GitHub 同步会整体上传 settings，而同步仓库可能是公开的。
+  var LF_DEFAULT = { targets:[], band:5, maxTrades:2, minHold:90, interval:30, cash:0, contrib:0, lastReview:'', saved:false };
+  var lf = lfLoad();
+  function lfInt(v, def, min, max){ var n = (v===''||v===null||v===undefined) ? NaN : Number(v); return isFinite(n) ? Math.min(max, Math.max(min, n)) : def; }
+  function lfClean(o){
+    o = o || {};
+    return {
+      targets: (Array.isArray(o.targets)?o.targets:[]).filter(function(x){ return x && x.code && Number(x.pct)>0; })
+        .map(function(x){ return { code:String(x.code).toUpperCase(), pct:Number(x.pct) }; }),
+      band: lfInt(o.band,5,1,50), maxTrades: Math.round(lfInt(o.maxTrades,2,0,100)),
+      minHold: Math.round(lfInt(o.minHold,90,0,3650)), interval: Math.round(lfInt(o.interval,30,7,365)),
+      cash: lfInt(o.cash,0,0,1e9), contrib: lfInt(o.contrib,0,0,1e9),
+      lastReview: /^\d{4}-\d{2}-\d{2}$/.test(o.lastReview||'') ? o.lastReview : '', saved: !!o.saved
+    };
+  }
+  function lfLoad(){ try{ return lfClean(JSON.parse(localStorage.getItem('pwrt_lowfreq'))); }catch(e){ return lfClean(LF_DEFAULT); } }
+  function lfStore(){ lsSet('lowfreq', JSON.stringify(lf)); }
+  function lfWithRules(payload){ var o = JSON.parse(payload); o.lowfreq = lf; return JSON.stringify(o); }
+  function lfToday(){ var d = new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+  function lfDays(a, b){ return Math.round((Date.parse(b+'T00:00:00Z') - Date.parse(a+'T00:00:00Z'))/86400000); }
+  function lfAddDays(a, n){ return new Date(Date.parse(a+'T00:00:00Z')+n*86400000).toISOString().slice(0,10); }
+  function lfIsUsd(p){ return p.market==='nonA' && (p.currency||'USD')==='USD'; }
+  function lfParseTargets(text){
+    var out = [], seen = {}, sum = 0;
+    String(text||'').split(/\n/).forEach(function(line){
+      line = line.trim(); if(!line) return;
+      var m = line.match(/^(\S+)[\s,，:：]+(\d+(?:\.\d+)?)\s*%?$/);
+      if(!m || !(Number(m[2])>0)) throw new Error('这一行看不懂：'+line);
+      var code = m[1].toUpperCase();
+      if(seen[code]) throw new Error('代码重复：'+code);
+      seen[code] = 1; sum += Number(m[2]); out.push({ code:code, pct:Number(m[2]) });
+    });
+    if(sum > 100.0001) throw new Error('目标合计 '+fmt(sum,1)+'%，超过 100%');
+    return out;
+  }
+  function lfCompute(today){
+    var groups = {}, order = [];
+    function g(code){ if(!groups[code]){ groups[code] = { code:code, mv:0, target:0, lots:0, priced:0, minHeld:null }; order.push(code); } return groups[code]; }
+    lf.targets.forEach(function(x){ g(x.code).target = x.pct; });
+    state.positions.forEach(function(p){
+      if(p.status!=='open' || !lfIsUsd(p)) return;
+      var x = g(String(p.code||'').toUpperCase()); x.lots++;
+      if(hasCurrentPrice(p)) x.priced++;
+      x.mv += (hasCurrentPrice(p) ? Number(p.currentPrice) : (Number(p.entry)||0)) * (Number(p.shares)||0);
+      if(p.openDate){ var held = lfDays(p.openDate.slice(0,10), today); x.minHeld = x.minHeld===null ? held : Math.min(x.minHeld, held); }
+    });
+    var cash = lf.cash + lf.contrib, total = cash, targetSum = 0, shortSum = 0;
+    order.forEach(function(c){ total += groups[c].mv; targetSum += groups[c].target; });
+    var rows = order.map(function(c){
+      var x = groups[c]; x.pct = total>0 ? x.mv/total*100 : 0; x.drift = x.pct - x.target;
+      x.out = lf.targets.length>0 && Math.abs(x.drift) >= lf.band;
+      x.shortfall = Math.max(0, x.target/100*total - x.mv); shortSum += x.shortfall; return x;
+    });
+    var spend = Math.min(Math.max(0, cash - (100-targetSum)/100*total), shortSum);
+    rows.forEach(function(x){ x.add = shortSum>0 ? spend*x.shortfall/shortSum : 0; });
+    var month = today.slice(0,7), yearAgo = lfAddDays(today, -365), monthTrades = 0, yearTrades = 0, holds = [], wins = [], losses = [];
+    state.positions.forEach(function(p){
+      if(!lfIsUsd(p) || (p.status!=='open' && p.status!=='closed')) return;
+      var od = (p.openDate||'').slice(0,10), cd = p.status==='closed' ? (p.closeDate||'').slice(0,10) : '';
+      [od, cd].forEach(function(d){ if(!d || d>today) return; if(d.slice(0,7)===month) monthTrades++; if(d>=yearAgo) yearTrades++; });
+      if(cd && cd>=yearAgo && od){ holds.push(Math.max(0, lfDays(od, cd))); }
+      if(cd && cd>=yearAgo && Number(p.entry)>0 && Number(p.closePrice)>0){ var r = (p.closePrice/p.entry-1)*100; (r>0?wins:losses).push(r); }
+    });
+    holds.sort(function(a,b){ return a-b; });
+    var mid = Math.floor(holds.length/2);
+    function avg(a){ return a.length ? a.reduce(function(s,v){ return s+v; },0)/a.length : null; }
+    var next = lf.lastReview ? lfAddDays(lf.lastReview, lf.interval) : today;
+    return { rows:rows, total:total, cashPct: total>0?cash/total*100:0, cashTarget:100-targetSum, monthTrades:monthTrades, yearTrades:yearTrades,
+      medianHold: holds.length ? (holds.length%2 ? holds[mid] : (holds[mid-1]+holds[mid])/2) : null,
+      shortCount: holds.filter(function(h){ return h<lf.minHold; }).length, closedCount: holds.length,
+      avgWin: avg(wins), avgLoss: avg(losses), nextReview: next, due: next<=today,
+      overLimit: monthTrades>=lf.maxTrades, outCount: rows.filter(function(x){ return x.out; }).length };
+  }
+  function lfAlert(kind, text){ return '<div class="alert '+kind+'"><span class="dot"></span><span>'+text+'</span></div>'; }
+  function renderLowFreq(){
+    var r = lfCompute(lfToday());
+    var banner = document.getElementById('lfCalcBanner');
+    banner.innerHTML = !lf.saved ? '' : (r.overLimit
+      ? lfAlert('danger','本月美元成交已 '+r.monthTrades+' 笔，达到你定的上限 '+lf.maxTrades+' 笔。按规则，下一笔留到下个月。')
+      : lfAlert('ok','本月美元成交 '+r.monthTrades+' / '+lf.maxTrades+' 笔。'));
+    var st = [];
+    if(!lf.saved) st.push(lfAlert('warn','还没设规则。先到页面最下方填目标占比，约 1 分钟。'));
+    else {
+      st.push(r.due ? lfAlert('warn','该做月检了：填现价，看偏离，点完成。') : lfAlert('ok','还没到月检日，今天不用操作。'));
+      if(r.overLimit) st.push(lfAlert('danger','本月成交已到上限，不再开新仓。'));
+    }
+    document.getElementById('lfStatus').innerHTML = st.join('');
+    setText('lf_monthTrades', r.monthTrades+' / '+lf.maxTrades);
+    setText('lf_nextReview', lf.lastReview ? r.nextReview.slice(5) : '今天');
+    setText('lf_total', '$'+fmt(r.total,0));
+    setText('lf_outCount', lf.targets.length ? r.outCount+' 项' : '--');
+    setText('lfBandTag', '区间 ±'+lf.band+' 个百分点');
+    setText('lf_yearTrades', String(r.yearTrades));
+    setText('lf_medianHold', r.medianHold===null ? '--' : fmt(r.medianHold,0)+' 天');
+    setText('lf_shortCount', r.closedCount ? r.shortCount+' / '+r.closedCount : '--');
+    setText('lf_avgWinLoss', (r.avgWin===null?'--':'+'+fmt(r.avgWin,1)+'%')+' / '+(r.avgLoss===null?'--':fmt(r.avgLoss,1)+'%'));
+    var held = r.rows.filter(function(x){ return x.lots>0; });
+    document.getElementById('lfPriceList').innerHTML = held.length ? held.map(function(x){
+      var p = state.positions.filter(function(q){ return q.status==='open' && lfIsUsd(q) && String(q.code||'').toUpperCase()===x.code; })[0];
+      var age = daysSince(p.priceUpdatedAt);
+      return '<div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft);">'
+        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
+        +'<input type="number" step="0.01" min="0" inputmode="decimal" data-lfprice="'+reEscape(x.code)+'" value="'+(hasCurrentPrice(p)?Number(p.currentPrice):(Number(p.entry)||''))+'" aria-label="'+reEscape(x.code)+' 现价" style="width:110px; text-align:right; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:8px 10px; border-radius:9px;"></div>';
+    }).join('') : '<div class="helper">没有美元持仓。买入后在“计算器”里记一笔即可。</div>';
+    var body = r.rows.map(function(x){
+      var tag = x.lots && !x.target && lf.targets.length ? '计划外' : (x.out ? (x.drift>0?'偏高':'偏低') : (lf.targets.length?'区间内':'未设目标'));
+      var color = tag==='区间内' ? 'var(--success)' : (tag==='未设目标' ? 'var(--text-3)' : 'var(--warn)');
+      return '<div style="padding:9px 0; border-bottom:1px solid var(--border-soft);"><div style="display:flex; justify-content:space-between;"><b>'+reEscape(x.code)+'</b><span style="color:'+color+'; font-size:12px;">'+tag+'</span></div>'
+        +'<div class="helper" style="margin-top:2px;">现 '+fmt(x.pct,1)+'% · 目标 '+fmt(x.target,1)+'% · 差 '+(x.drift>0?'+':'')+fmt(x.drift,1)
+        +(x.add>=1?' · 可补 $'+fmt(x.add,0):'')+(x.minHeld!==null&&x.minHeld<lf.minHold?' · 最近一笔才持有 '+x.minHeld+' 天':'')+'</div></div>';
+    });
+    if(lf.targets.length) body.push('<div class="helper" style="padding-top:9px;">现金 '+fmt(r.cashPct,1)+'% · 目标 '+fmt(r.cashTarget,1)+'%</div>');
+    document.getElementById('lfRows').innerHTML = body.join('') || '<div class="helper">填好目标占比后这里会显示偏离。</div>';
+    // 正在输入时不回填，避免打断
+    var fields = { lf_cash:lf.cash||'', lf_contrib:lf.contrib||'', lf_band:lf.band, lf_maxTrades:lf.maxTrades, lf_minHold:lf.minHold, lf_interval:lf.interval,
+      lf_targets: lf.targets.map(function(x){ return x.code+' '+x.pct; }).join('\n') };
+    Object.keys(fields).forEach(function(id){ var el = document.getElementById(id); if(document.activeElement!==el) el.value = fields[id]; });
+  }
+  function lfVal(id){ return document.getElementById(id).value; }
+  document.getElementById('btnLfSave').addEventListener('click', function(){
+    var targets;
+    try{ targets = lfParseTargets(lfVal('lf_targets')); }catch(e){ toast(e.message); return; }
+    lf = lfClean(Object.assign({}, lf, { targets:targets, band:lfVal('lf_band'), maxTrades:lfVal('lf_maxTrades'), minHold:lfVal('lf_minHold'), interval:lfVal('lf_interval'), saved:true }));
+    lfStore(); renderLowFreq(); toast('规则已保存');
+  });
+  document.getElementById('btnLfPrices').addEventListener('click', function(){
+    var ts = nowIso(), changed = false;
+    document.querySelectorAll('[data-lfprice]').forEach(function(el){
+      var v = Number(el.value); if(!(v>0)) return;
+      state.positions.forEach(function(p){
+        if(p.status==='open' && lfIsUsd(p) && String(p.code||'').toUpperCase()===el.dataset.lfprice){ p.currentPrice = v; p.priceUpdatedAt = ts; changed = true; }
+      });
+    });
+    lf = lfClean(Object.assign({}, lf, { cash:lfVal('lf_cash'), contrib:lfVal('lf_contrib') }));
+    lfStore(); if(changed) savePositions();
+    renderLowFreq(); toast('已保存并重算');
+  });
+  document.getElementById('btnLfDone').addEventListener('click', function(){
+    if(!lf.saved){ toast('先保存规则'); return; }
+    lf.lastReview = lfToday(); lfStore(); renderLowFreq(); toast('已完成，下次 '+lfAddDays(lf.lastReview, lf.interval));
+  });
+  function lfSummary(){
+    var r = lfCompute(lfToday());
+    return ['低频持仓月检 '+lfToday(), '规则：区间±'+lf.band+'pp，月上限'+lf.maxTrades+'笔，最短持有'+lf.minHold+'天',
+      '本月成交'+r.monthTrades+'，近12月'+r.yearTrades+'，持有中位数'+(r.medianHold===null?'无':r.medianHold+'天')]
+      .concat(r.rows.map(function(x){ return x.code+' 现'+x.pct.toFixed(1)+'% 目标'+x.target+'%'; }))
+      .concat(['现金 现'+r.cashPct.toFixed(1)+'% 目标'+r.cashTarget.toFixed(1)+'%', '请只指出哪条违反了规则、哪个假设要重查，200字以内，不推荐个股。']).join('\n');
+  }
+  document.getElementById('btnLfCopy').addEventListener('click', function(){
+    var text = lfSummary();
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ toast('摘要已复制'); }).catch(function(){ toast('复制失败，请检查剪贴板权限'); });
+    else toast('当前浏览器不支持复制');
   });
 
   loadState();
