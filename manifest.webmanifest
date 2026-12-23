@@ -1,0 +1,27 @@
+{
+  "id": "/stock-analyze/",
+  "name": "持仓风控终端",
+  "short_name": "风控终端",
+  "description": "低频持仓记录、月检和几年一遇的市场提醒",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0A0C10",
+  "theme_color": "#0A0C10",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "files": [{ "name": "files", "accept": ["text/csv", "text/plain", "text/html", "application/json", ".csv", ".txt", ".xls", ".xlsx", ".htm", ".html", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/comma-separated-values", "application/csv"] }]
+    }
+  }
+}

@@ -188,7 +188,7 @@ test('选文件：国标编码的 CSV 能读，Excel 文件给出提示', async 
   const p = open([]); p.w.TextDecoder = TextDecoder; const f = p.d.getElementById('hi_file');
   const pick = async bytes => { Object.defineProperty(f, 'files', { value: [new p.w.Blob([new p.w.Uint8Array(bytes)])], configurable: true }); f.dispatchEvent(new p.w.Event('change')); await new Promise(r => setTimeout(r, 60)); };
   await pick([0xD6,0xA4,0xC8,0xAF,0xB4,0xFA,0xC2,0xEB,0x2C,0xCA,0xFD,0xC1,0xBF,0x0A, ...Buffer.from('600000,100')]); assert.match(p.t('hi_preview'), /600000.*0 → 100 股/);
-  await pick([0x50, 0x4b, 3, 4]); assert.match(p.t('copyToast'), /Excel 文件/);
+  await pick([0x50, 0x4b, 3, 4]); assert.match(p.t('copyToast'), /读不了 Excel/);
 });
 test('计算器卖出：部分卖出拆出一条，盈亏进总资金', () => {
   const p = open([pos({ id: '1', code: 'AAA', shares: 10, entry: 100 })]); p.tab('calc'); p.d.querySelector('#calcModeSeg [data-mode="sell"]').click(); p.d.querySelector('#sellMarketSeg [data-market="nonA"]').click(); p.set('sell_select', '1'); p.set('sell_price', '110'); p.set('sell_shares', '4'); p.click('btnConfirmSell');
@@ -275,4 +275,78 @@ test('低频模式下，美股不再按每日评分劝加减仓；没设规则�
   assert.match(gauge(null, 'nonA'), /仓位偏离预警/); assert.match(gauge(rules(), 'A'), /仓位偏离预警/);
   const tips = lf => { const p = open(list, lf, null, null, null, { marketScoreUS: 85, marketScoreA: 85 }); p.tab('cockpit'); return p.t('mc-suggestionList'); };
   assert.match(tips(null), /美股极度火热/); assert.match(tips(rules()), /A股极度火热/); assert.doesNotMatch(tips(rules()), /美股仓位(过高|偏低)|美股极度(火热|低迷)/);
+});
+
+// ---------- 手续费、成交明细导入、年度盈亏 ----------
+const nums = (o, ...k) => k.map(x => Math.round(o[x] * 1e4) / 1e4);
+const feed = async (p, text) => { p.tab('portfolio'); p.set('hi_text', text); p.click('btnHiRead'); await tick(); return p.t('hi_preview'); };
+const d = n => day(n), slash = n => { const x = day(n); return `${x.slice(5, 7)}/${x.slice(8)}/${x.slice(0, 4)}`; };
+test('手续费：买卖都计入现金和盈亏，部分卖出按股数分摊，删除能还原', () => {
+  const p = open([], rules({ cash: 5000, cashAt: day(-5) })); p.tab('calc'); p.d.querySelector('#marketSeg [data-market="nonA"]').click();
+  p.set('in_code', 'AAA'); p.set('in_entry', '100'); p.set('in_stop', '90'); p.set('in_target', '130'); p.set('in_shares', '10'); p.set('in_fee', '4'); p.click('btnAddPosition');
+  assert.equal(stored(p)[0].buyFee, 4); assert.equal(p.lf().cash, 5000 - 1004);
+  const id = stored(p)[0].id; p.d.querySelector('#calcModeSeg [data-mode="sell"]').click(); p.d.querySelector('#sellMarketSeg [data-market="nonA"]').click(); p.set('sell_select', id);
+  p.set('sell_price', '110'); p.set('sell_shares', '5'); p.set('sell_fee', '1'); p.click('btnConfirmSell');
+  const s = stored(p), c = s.find(x => x.status === 'closed'), o = s.find(x => x.status === 'open');
+  assert.deepEqual(nums(c, 'shares', 'buyFee', 'sellFee', 'realizedPnl'), [5, 2, 1, 47]); assert.deepEqual(nums(o, 'shares', 'buyFee'), [5, 2]); assert.equal(p.lf().cash, 3996 + 549);
+  p.tab('portfolio'); [...p.d.querySelectorAll('#portfolioBucketSeg button')].find(b => b.dataset.bucket === 'nonA').click(); p.d.querySelector('.sub-tab[data-list="closed"]').click();
+  p.d.querySelector(`[data-del="${c.id}"]`).click(); assert.equal(p.lf().cash, 3996 + 549 - 549 + 502); assert.deepEqual(p.errors, []);
+});
+test('盈透活动报表：先导成交再核对持仓，手续费、先买先卖、原来的止损和理由都带上', async () => {
+  const csv = ['Statement,Data,Title,Activity Statement', 'Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,C. Price,Proceeds,Comm/Fee,Basis,Realized P/L,MTM P/L,Code',
+    `Trades,Data,Order,Stocks,USD,AAA,"${d(-100)}, 09:30:00",10,100,101,-1000,-1,1001,0,0,O`, `Trades,Data,Order,Stocks,USD,AAA,"${d(-60)}, 10:00:00",10,120,120,-1200,-1,1201,0,0,O`,
+    `Trades,Data,Order,Stocks,USD,AAA,"${d(-30)}, 10:00:00",-15,130,130,1950,-1.5,0,0,0,C`, 'Trades,SubTotal,,Stocks,USD,AAA,,5,,,,-3.5,,,,', `Trades,Data,Order,Equity and Index Options,USD,AAA 16JAN26 150 C,"${d(-30)}, 10:00:00",1,2,2,-200,-1,0,0,0,O`,
+    'Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,,Proceeds,Comm in USD,,,MTM in USD,Code', `Trades,Data,Order,Forex,EUR,EUR.USD,"${d(-30)}, 10:00:00",100,1.1,,-110,-2,,,0,`,
+    'Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Code', 'Open Positions,Data,Summary,Stocks,USD,AAA,5,1,120.1,600.5,140,700,99.5,'].join('\n');
+  const p = open([pos({ id: 'o1', code: 'AAA', shares: 20, entry: 111, stop: 95, target: 200, openDate: d(-59), sector: '科技', buyPlanTag: '计划内' })], rules({ cash: 500 }));
+  const t = await feed(p, csv); assert.match(t, /共 3 笔成交、1 只/); assert.match(t, /跳过 2 行/); assert.match(t, /现在记着 20 股 → 导入后 5 股/); assert.match(t, /已实现 \+\$347\.00/);
+  p.click('btnHiApply'); const s = stored(p); assert.equal(s.length, 3); const c = s.filter(x => x.status === 'closed'), o = s.find(x => x.status === 'open');
+  assert.deepEqual(c.map(x => nums(x, 'shares', 'entry', 'closePrice', 'buyFee', 'sellFee', 'realizedPnl')), [[10, 100, 130, 1, 1, 298], [5, 120, 130, 0.5, 0.5, 49]]); assert.deepEqual(c.map(x => x.openDate), [d(-100), d(-60)]);
+  assert.deepEqual([o.shares, o.entry, o.stop, o.target, o.sector, o.buyPlanTag, o.openDate, o.buyFee], [5, 120, 95, 200, '科技', '计划内', d(-60), 0.5]);
+  assert.match(p.t('hi_preview'), /和券商持仓的股数一致/); assert.equal(p.lf().cash, 500, '现金不动'); assert.equal(new Set(s.map(x => x.id)).size, 3);
+  p.click('btnHiUndo'); assert.deepEqual(stored(p).map(x => x.id), ['o1']); assert.deepEqual(p.errors, []);
+});
+test('A 股交割单：同日多笔并成一笔，费用按发生金额算，分红和逆回购跳过，期间送转换算', async () => {
+  const c8 = n => d(n).replace(/-/g, ''), pxA = prices({ '600000': 8 }, { splits: { '600000': [[d(-40), 1.4, 1]] } });
+  const txt = ['成交日期\t成交时间\t证券代码\t证券名称\t操作\t成交数量\t成交均价\t成交金额\t发生金额\t手续费\t印花税', `${c8(-80)}\t09:31:00\t600000\t浦发\t证券买入\t100\t14.00\t1400.00\t-1405.00\t5.00\t0`, `${c8(-80)}\t10:31:00\t600000\t浦发\t证券买入\t100\t14.20\t1420.00\t-1425.00\t5.00\t0`,
+    `${c8(-40)}\t00:00:00\t600000\t浦发\t红股入账\t80\t0\t0\t0\t0\t0`, `${c8(-39)}\t00:00:00\t600000\t浦发\t股息入账\t0\t0\t0\t33.5\t0\t0`, `${c8(-20)}\t14:00:00\t600000\t浦发\t证券卖出\t140\t11.00\t1540.00\t1533.46\t5.00\t1.54`, `${c8(-10)}\t14:00:00\t204001\tGC001\t融券回购卖出\t10\t1.5\t1000\t-1000\t0\t0`].join('\n');
+  const p = open([], rules(), null, null, pxA); const t = await feed(p, txt); assert.match(t, /共 3 笔成交、1 只/); assert.match(t, /跳过 3 行/); assert.match(t, /导入后 140 股/);
+  p.click('btnHiApply'); const s = stored(p), c = s.find(x => x.status === 'closed'), o = s.find(x => x.status === 'open');
+  assert.deepEqual(nums(c, 'shares', 'entry', 'closePrice', 'buyFee', 'sellFee'), [140, 10.0714, 11, 5, 6.54]); assert.deepEqual(nums(o, 'shares', 'entry', 'buyFee'), [140, 10.0714, 5]); assert.equal(o.market, 'A'); assert.equal(o.splitAt, d(-40));
+  p.tab('lowfreq'); assert.equal(p.d.getElementById('lfSplitCard').style.display, 'none', '导入时已换算，不再提示'); assert.deepEqual(p.errors, []);
+});
+test('嘉信、富达、西班牙写法和截图整理的文字都能认', async () => {
+  const run = async txt => { const p = open([], rules()); const t = await feed(p, txt); if (!p.d.getElementById('btnHiApply')) return t; p.click('btnHiApply'); assert.deepEqual(p.errors, []); return stored(p).map(x => [x.code, x.status, ...nums(x, 'shares', 'entry'), x.openDate]); };
+  assert.deepEqual(await run(['"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"', `"${slash(-20)} as of ${slash(-21)}","Buy","AAA","AAA INC","10","$1,100.50","","-$11,005.00"`, `"${slash(-19)}","Qualified Dividend","AAA","AAA INC","","","","$5.00"`, `"${slash(-18)}","Reinvest Shares","AAA","AAA INC","0.0045","$1,100.00","","-$5.00"`].join('\n')), [['AAA', 'open', 10, 1100.5, d(-20)], ['AAA', 'open', 0.0045, 1100, d(-18)]]);
+  assert.deepEqual(await run(['', 'Run Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($),Settlement Date', ` ${slash(-9)},"YOU BOUGHT CALLAWAY INC (MODG) (Cash)", MODG," CALLAWAY",Cash,5,20.5,1,0.02,,-103.52,${slash(-7)}`, '"The data and information in this spreadsheet is provided to you solely for your use"'].join('\n')), [['MODG', 'open', 5, 20.5, d(-9)]]);
+  assert.deepEqual(await run(['Date;Symbol;Side;Quantity;Price;Fee', `${d(-9).split('-').reverse().join('/')};AAA;Buy;2;"1.180,50";1,25`].join('\n')), [['AAA', 'open', 2, 1180.5, d(-9)]]);
+  assert.deepEqual(await run(`${d(-9)} AAA 买入 10 100 1\n${d(-3)} AAA 卖出 10 110 1`), [['AAA', 'closed', 10, 100, d(-9)]]);
+  assert.match(await run(`${d(-9)} AAA 买入 10 看不清 1`), /没看懂 1 行/);
+});
+test('明细开始前就有的股数要补成本；文件之后手动记的，股数对得上就去掉', async () => {
+  const p = open([], rules()); const t = await feed(p, `${d(-30)} AAA 卖出 10 130 1`); assert.match(t, /明细开始前就有 10 股/);
+  p.click('btnHiApply'); assert.equal((stored(p) || []).length, 0, '没填成本不写入'); p.d.querySelector('[data-trcost="0"]').value = '90'; p.d.querySelector('[data-trdate="0"]').value = d(-300); p.click('btnHiApply');
+  assert.deepEqual(stored(p).map(x => [x.status, x.openDate, x.closeDate, ...nums(x, 'entry', 'realizedPnl')]), [['closed', d(-300), d(-30), 90, 399]]);
+  const old = [pos({ id: 'k', code: 'AAA', shares: 4, entry: 80, status: 'closed', openDate: d(-400), closeDate: d(-390), closePrice: 85, realizedPnl: 20 }), pos({ id: 'pre', code: 'AAA', shares: 6, entry: 90, openDate: d(-300) }), pos({ id: 'est', code: 'AAA', shares: 5, entry: 101, openDate: d(-1) }), pos({ id: 'z', code: 'ZZZ' })];
+  const q = open(old, rules()); const u = await feed(q, `${d(-20)} AAA buy 5 100 1\n${d(-10)} AAA sell 0.5 100 0\n${d(-9)} AAA buy 0.5 100 0`); assert.match(u, /现在 11 股，和明细一致/); assert.match(u, /手动记的 1 条会去掉/); q.click('btnHiApply');
+  const s = stored(q); assert.ok(s.some(x => x.id === 'k') && s.some(x => x.id === 'z')); assert.equal(s.filter(x => x.code === 'AAA' && x.status === 'open').reduce((a, x) => a + x.shares, 0), 11); assert.ok(!s.some(x => x.openDate === d(-1))); assert.deepEqual(q.errors, []);
+});
+test('几份文件日期重叠时同一笔只算一次；网页式 xls 和 xlsx 都能读', async () => {
+  const p = open([], rules()); Object.assign(p.w, { TextDecoder, DecompressionStream, Response, Blob: require('buffer').Blob }); const f = p.d.getElementById('hi_file');
+  const send = async files => { Object.defineProperty(f, 'files', { value: files, configurable: true }); f.dispatchEvent(new p.w.Event('change')); await new Promise(r => setTimeout(r, 250)); return p.t('hi_preview'); };
+  const html = rows => new p.w.File([`<html><table><tr><th>成交日期</th><th>代码</th><th>买卖方向</th><th>成交数量</th><th>成交价格</th></tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></html>`], 'a.xls');
+  const a = [d(-20), 'AAA', '买入', 10, 100], b = [d(-10), 'AAA', '卖出', 4, 110]; assert.match(await send([html([a, a, b]), html([b, [d(-5), 'AAA', '买入', 1, 100]])]), /共 4 笔成交、1 只.*导入后 17 股/);
+  const zlib = require('zlib'), zip = files => { const parts = [], dir = []; let at = 0; for (const [n, t] of files) { const raw = zlib.deflateRawSync(Buffer.from(t)), h = Buffer.alloc(30), c = Buffer.alloc(46), nb = Buffer.from(n); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt32LE(raw.length, 18); h.writeUInt16LE(nb.length, 26); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(raw.length, 20); c.writeUInt16LE(nb.length, 28); c.writeUInt32LE(at, 42); parts.push(h, nb, raw); dir.push(c, nb); at += 30 + nb.length + raw.length; } const e = Buffer.alloc(22), dl = dir.reduce((s, x) => s + x.length, 0); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(dl, 12); e.writeUInt32LE(at, 16); return Buffer.concat([...parts, ...dir, e]); };
+  const ser = Math.round((Date.parse(d(-15)) - Date.parse('1899-12-30')) / 864e5), S = ['Date', 'Symbol', 'Side', 'Quantity', 'Price', 'BBB', 'Buy'];
+  const x = zip([['xl/sharedStrings.xml', `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${S.map(s => `<si><t>${s}</t></si>`).join('')}</sst>`], ['xl/worksheets/sheet1.xml', `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">${[0, 1, 2, 3, 4].map(i => `<c r="${'ABCDE'[i]}1" t="s"><v>${i}</v></c>`).join('')}</row><row r="2"><c r="A2"><v>${ser}</v></c><c r="B2" t="s"><v>5</v></c><c r="C2" t="s"><v>6</v></c><c r="D2"><v>3</v></c><c r="E2"><v>50.5</v></c></row></sheetData></worksheet>`]]);
+  assert.match(await send([new p.w.File([new Uint8Array(x)], 'b.xlsx')]), /BBB.*导入后 3 股/); p.click('btnHiApply'); assert.deepEqual(stored(p).map(y => [y.code, y.openDate, y.entry]), [['BBB', d(-15), 50.5]]); assert.deepEqual(p.errors, []);
+});
+test('年度盈亏：按买卖当天汇率折欧元，周末用前一天，买回的亏损标出来，表格可导出', async () => {
+  const Y = '2026', c = o => pos(Object.assign({ status: 'closed', openDate: '2026-01-05', closeDate: '2026-03-07', closePrice: 110, buyFee: 2, sellFee: 1 }, o));
+  const list = [c({ id: 'w', code: 'AAA' }), c({ id: 'l', code: 'BBB', closePrice: 80 }), pos({ code: 'BBB', openDate: '2026-04-20' }), c({ id: 'l2', code: 'CCC', closePrice: 80 }), pos({ code: 'CCC', openDate: '2026-05-20' }), c({ id: 'cn', code: '600000', market: 'A', currency: 'CNY' }), c({ id: 'old', code: 'DDD', openDate: '2020-01-01' })];
+  const p = open(list, rules()), fx = { cur: ['USD', 'CNY', 'KRW'], eur: { '2026-01-05': [1.25, 8, 1500], '2026-03-06': [1, 7, 1500] } }, f0 = p.w.fetch; p.w.fetch = (u, ...a) => String(u).includes('fx.json') ? Promise.resolve({ ok: true, json: () => Promise.resolve(fx) }) : f0(u, ...a);
+  p.tab('lowfreq'); const card = p.d.getElementById('taxCard'); card.open = true; card.dispatchEvent(new p.w.Event('toggle')); await tick(); const t = p.t('taxBody');
+  // AAA：卖 1100-1=1099 美元 /1；买 (1000+2)/1.25=801.6 → +297.40；BBB：799-801.6=-2.60；A 股：1099/7-1002/8
+  assert.match(t, /AAA 10 股 \+€297\.40/); assert.match(t, /BBB 10 股 -€2\.60 · 两个月内买过同一只/); assert.match(t, /CCC 10 股 -€2\.60(?! · )/, '超过两个月不标'); assert.match(t, /1 笔亏损（合计 -€2\.60）/); assert.match(t, /A 股 1 笔 \+€31\.75/); assert.match(t, /1 笔算不了/);
+  let copied = ''; Object.defineProperty(p.w.navigator, 'clipboard', { value: { writeText: s => { copied = s; return Promise.resolve(); } } }); p.click('btnTaxCopy'); await tick(); const L = copied.split('\r\n'); assert.equal(L.length, 6); assert.match(L[5], /合计 Total.*323\.95/); assert.deepEqual(p.errors, []);
 });

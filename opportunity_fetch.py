@@ -10,7 +10,7 @@
 任何一块抓取失败都保留上一份并记进 errors，不用默认值冒充数据。
 规则依据与回测见 README「机会页」。
 """
-import bisect, html, json, os, re, sys, time
+import bisect, csv, html, io, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
@@ -20,6 +20,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'data', 'opportunity.json')
 REVIEW = os.path.join(ROOT, 'data', 'opportunity-review.json')
 PRICES = os.path.join(ROOT, 'data', 'prices.json')
+FX, FX_CUR = os.path.join(ROOT, "data", "fx.json"), ["USD", "CNY", "KRW"]
 # 标普 500 以外的常见 ETF 和热门股。这是公开文件，不要按自己的持仓往里加代码
 EXTRA = '''SPY VOO IVV VTI VT VXUS QQQ QQQM DIA IWM RSP MDY SCHD VYM VIG VUG VTV SCHG VGT SMH SOXX IGV XBI IBB ARKK ITA VNQ
 BND AGG TLT IEF SHY SGOV BIL LQD HYG GLD IAU SLV GDX EFA EEM VEA VWO KWEB FXI MCHI EWY EWJ INDA IBIT USO URA COPX TQQQ SQQQ SOXL SOXS UPRO
@@ -186,6 +187,31 @@ def refresh_prices():
     with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(new, ensure_ascii=False).replace('}, "', '},\n"') + '\n')
     os.replace(PRICES + '.tmp', PRICES)
+
+
+def refresh_fx():
+    """欧洲央行每日参考汇率（1 欧元 = 多少外币），给年度盈亏折算欧元。每天只补最近几天。"""
+    try:
+        with open(FX, encoding='utf-8') as f:
+            old = json.load(f)['eur']
+    except (FileNotFoundError, ValueError, KeyError):
+        old = {}
+    new = merge_fx(old, get('https://data-api.ecb.europa.eu/service/data/EXR/D.%s.EUR.SP00.A?startPeriod=%s&detail=dataonly&format=csvdata' % ('+'.join(FX_CUR), max(old, default='2022-01-01'))))
+    if new == old:
+        return
+    with open(FX + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
+        f.write(json.dumps({'cur': FX_CUR, 'eur': new}, separators=(',', ':')).replace('],', '],\n') + '\n')
+    os.replace(FX + '.tmp', FX)
+
+
+def merge_fx(old, text):
+    days = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        if r['OBS_VALUE']:
+            days.setdefault(r['TIME_PERIOD'], {})[r['CURRENCY']] = float(r['OBS_VALUE'])
+    out = dict(old)
+    out.update({d: [v[c] for c in FX_CUR] for d, v in days.items() if len(v) == len(FX_CUR)})
+    return dict(sorted(out.items()))
 
 
 def frame(tag, period, unit='USD'):
@@ -402,6 +428,10 @@ def main():
         refresh_prices()
     except Exception as e:
         errors.append('收盘价：%s' % e)
+    try:
+        refresh_fx()
+    except Exception as e:
+        errors.append('欧元汇率：%s' % e)
     try:
         data['market'], data['sectors'] = market_and_sectors()
         fresh = True

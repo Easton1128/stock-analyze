@@ -140,6 +140,12 @@ class Alerts(unittest.TestCase):
         self.assertEqual(d, {'date': '2026-12-23', 'px': {'300001': 20, '510300': 4.8, '600000': 9.1},   # 停牌没价的、没代码的不收
                              'splits': {'300001': [['2025-06-01', 2.0, 1], ['2026-06-01', 1.4, 1]]}})   # 还没到除权日的、名单外的不收
 
+    def test_fx(self):
+        head = 'KEY,CURRENCY,TIME_PERIOD,OBS_VALUE\n'
+        row = lambda c, d, v: 'x,%s,%s,%s\n' % (c, d, v)
+        text = head + ''.join(row(c, '2026-12-22', v) for c, v in (('USD', 1.05), ('CNY', 7.6), ('KRW', 1500))) + row('USD', '2026-12-23', 1.06)
+        self.assertEqual(o.merge_fx({'2026-12-21': [1, 7, 1400]}, text), {'2026-12-21': [1, 7, 1400], '2026-12-22': [1.05, 7.6, 1500.0]})   # 缺币种的日子不收
+
 
 if __name__ == '__main__':
     unittest.main()
