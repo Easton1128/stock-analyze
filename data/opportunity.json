@@ -4,11 +4,11 @@
   "tier": "平常",
   "parts": [
    9.4,
-   3.9,
+   3.8,
    6.8
   ],
   "drawdown": 5.6,
-  "vix5": 18.9,
+  "vix5": 18.8,
   "sectorsBelow": 3,
   "sectorsTotal": 11,
   "spClose": 7378.44,
@@ -294,7 +294,7 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-23T21:20:28+00:00",
+ "generated_at": "2026-12-23T22:13:05+00:00",
  "errors": [],
  "log": [
   {
@@ -369,7 +369,7 @@
    "name": "能源",
    "date": "2026-12-23",
    "done": false,
-   "price": 61.53,
+   "price": 61.54,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
