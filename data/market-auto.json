@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T04:02:10+00:00",
+  "generated_at": "2026-12-23T16:22:43+00:00",
   "markets": {
     "A": {
       "latest": {
@@ -1641,7 +1641,9 @@
     }
   },
   "fetch_errors": {
-    "A": [],
+    "A": [
+      "A: both sources failed — eastmoney: Eastmoney A-share quote kept returning too few rows after 3 attempts (第3/3次尝试只返回了100条（期望3000+以上）); likely throttled by the data source for this network, treating as failure rather than committing a skewed score; sina fallback: <urlopen error _ssl.c:1130: The handshake operation timed out>"
+    ],
     "US": []
   }
 }
