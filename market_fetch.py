@@ -10,13 +10,15 @@ Output is data/market-auto.json with the exact UI schema expected by V4.1:
 {generated_at, markets:{A:{latest,runs}, US:{latest,runs}}}
 """
 import argparse, json, os, re, sys, time
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT=os.path.dirname(os.path.abspath(__file__))
 OUT=os.path.join(ROOT,'data','market-auto.json')
+PRICES_A=os.path.join(ROOT,'data','prices-a.json')  # A 股和场内基金收盘价，给月检页自动填价
 UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/151 Safari/537.36'
 HEAD={'User-Agent':UA,'Referer':'https://quote.eastmoney.com/'}
 SINA_HEAD={'User-Agent':UA,'Referer':'https://finance.sina.com.cn/'}
@@ -63,7 +65,7 @@ def fetch_a_universe():
     # 让 a_snapshot() 不用关心具体是哪个源提供的数据。
     try:
         rows=eastmoney_stocks_with_retry(min_rows=3000)
-        norm=[{'price':num(r.get('f2')),'pct_chg':num(r.get('f3')),'amount':num(r.get('f6'))} for r in rows if num(r.get('f2'),0)>0]
+        norm=[{'code':str(r.get('f12') or ''),'price':num(r.get('f2')),'pct_chg':num(r.get('f3')),'amount':num(r.get('f6'))} for r in rows if num(r.get('f2'),0)>0]
         return norm,'eastmoney-public'
     except Exception as e_east:
         try:
@@ -73,7 +75,7 @@ def fetch_a_universe():
                 try:
                     price=num(r.get('trade'))
                     if price<=0: continue
-                    norm.append({'price':price,'pct_chg':num(r.get('changepercent')),'amount':num(r.get('amount'))})
+                    norm.append({'code':str(r.get('symbol') or '')[-6:],'price':price,'pct_chg':num(r.get('changepercent')),'amount':num(r.get('amount'))})
                 except Exception:
                     continue
             if len(norm) < 3000:
@@ -210,8 +212,68 @@ def rolling_baseline(hist_runs, field, days=5):
     return sum(vals)/len(vals) if vals else None
 
 
-def a_snapshot(now, hist_runs=None):
-    valid,source_used=fetch_a_universe()
+def a_trade_day():
+    # 用上证指数自带的日期，节假日运行时也不会把旧价标成当天
+    with urlopen(Request('https://hq.sinajs.cn/list=sh000001',headers=SINA_HEAD),timeout=15) as r:
+        m=re.search(r'\d{4}-\d{2}-\d{2}', r.read().decode('gbk'))
+    if not m: raise RuntimeError('没拿到 A 股交易日期')
+    return m.group()
+
+
+def a_funds():
+    out={}
+    for node in ('etf_hq_fund','lof_hq_fund'):
+        rows=get_json('https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeDataSimple',
+                      {'page':1,'num':3000,'sort':'symbol','asc':1,'node':node,'symbol':'','_s_r_a':'init'},headers=SINA_HEAD) or []
+        out.update({str(r.get('symbol') or '')[-6:]:num(r.get('trade')) for r in rows})
+    if len(out)<1000: raise RuntimeError(f'场内基金只返回 {len(out)} 只')
+    return out
+
+
+def a_bonus(since):
+    # 送股、转增会改变股数；现金分红不管
+    rows=[]; page=1
+    while True:
+        r=get_json('https://datacenter-web.eastmoney.com/api/data/v1/get',{
+            'reportName':'RPT_SHAREBONUS_DET','columns':'SECURITY_CODE,EX_DIVIDEND_DATE,BONUS_IT_RATIO',
+            'filter':f"(EX_DIVIDEND_DATE>='{since}')(BONUS_IT_RATIO>0)",'pageNumber':page,'pageSize':500,
+            'sortColumns':'EX_DIVIDEND_DATE,SECURITY_CODE','sortTypes':'-1,1'}).get('result') or {}
+        rows.extend(r.get('data') or [])
+        if page>=int(r.get('pages') or 0): break
+        page+=1
+    if not rows: raise RuntimeError('送转数据为空')
+    return rows
+
+
+def build_a_prices(stocks, funds, bonus, day):
+    px={r['code']:r['price'] for r in stocks if r.get('code')}
+    px.update({k:v for k,v in funds.items() if v>0})
+    splits={}
+    for r in sorted(bonus,key=lambda r:r['EX_DIVIDEND_DATE']):
+        d=r['EX_DIVIDEND_DATE'][:10]
+        if d<=day and r['SECURITY_CODE'] in px:
+            splits.setdefault(r['SECURITY_CODE'],[]).append([d,round(1+num(r['BONUS_IT_RATIO'])/10,6),1])
+    return {'date':day,'px':dict(sorted(px.items())),'splits':dict(sorted(splits.items()))}
+
+
+def save_a_prices(stocks, day):
+    # 全市场通用名单，和持仓无关；内容没变就不重写，免得每天三次任务都产生提交
+    with ThreadPoolExecutor(2) as ex:
+        funds,bonus=ex.submit(a_funds),ex.submit(a_bonus,(datetime.now(timezone.utc)-timedelta(days=730)).strftime('%Y-%m-%d'))
+        new=build_a_prices(stocks,funds.result(),bonus.result(),day)
+    try:
+        with open(PRICES_A,encoding='utf-8') as f: old=json.load(f)
+    except Exception:
+        old={}
+    if all(old.get(k)==new[k] for k in new): return
+    new['generated_at']=datetime.now(timezone.utc).isoformat(timespec='seconds')
+    with open(PRICES_A+'.tmp','w',encoding='utf-8',newline='\n') as f: f.write(json.dumps(new,ensure_ascii=False,separators=(',',':'))+'\n')
+    os.replace(PRICES_A+'.tmp',PRICES_A)
+
+
+def a_snapshot(now, hist_runs=None, universe=None, day=None):
+    valid,source_used=universe or fetch_a_universe()
+    day=day or now.strftime('%Y-%m-%d')
     up=sum(r['pct_chg']>0 for r in valid)
     down=sum(r['pct_chg']<0 for r in valid)
     turnover=sum(r['amount'] for r in valid)/1e8 # 亿元
@@ -227,7 +289,7 @@ def a_snapshot(now, hist_runs=None):
     north=northbound_flow()
     sectors=board_fund_flow()
     mainline=sectors[0] if sectors else ''
-    streak=mainline_streak(hist_runs, mainline, now.strftime('%Y-%m-%d'))
+    streak=mainline_streak(hist_runs, mainline, day)
     up_ratio=up/(up+down) if up+down else .5
     # [方案B] 量能：真实基准可用后即为真实动态分值，权重从20分提到30分。
     turnover_score=clamp((turnover/max(baseline,1)-.7)/.8*30,0,30)
@@ -241,7 +303,7 @@ def a_snapshot(now, hist_runs=None):
     ladder_score_ref=0
     score=round(clamp(turnover_score+breadth_score+limit_score+seal_score,0,100))
     return {
-      'source':source_used,'autoGenerated':True,'date':now.strftime('%Y-%m-%d'),
+      'source':source_used,'autoGenerated':True,'date':day,
       'slot':slot_for(now,'A'),'captured_at':now.isoformat(timespec='seconds'),
       'formula_version':2,
       'score':score,'turnoverScore':round(turnover_score),'breadthScore':round(breadth_score),
@@ -391,11 +453,19 @@ def main():
         prev_errors = {}  # 兼容旧schema（数组形式）：直接丢弃，从这次运行开始改用按市场记录
     errors_by_market = {}
     if args.market in ('A','ALL'):
+        errors_by_market['A']=[]
         try:
-            update_market(data,'A',a_snapshot(now_a, data['markets']['A'].get('runs')))
-            errors_by_market['A']=[]
+            universe=fetch_a_universe(); day=None
+            try:
+                day=a_trade_day()
+                save_a_prices(universe[0],day)
+            except Exception as e: errors_by_market['A'].append('A 股收盘价: '+str(e))
+            runs=data['markets']['A'].get('runs') or []
+            if day: # 凌晨或节假日手动运行过的，会留下日期晚于真实交易日的记录
+                runs=data['markets']['A']['runs']=[x for x in runs if (x.get('date') or '')<=day]
+            update_market(data,'A',a_snapshot(now_a, runs, universe, day))
         except Exception as e:
-            errors_by_market['A']=['A: '+str(e)]
+            errors_by_market['A'].append('A: '+str(e))
     if args.market in ('US','ALL'):
         try:
             update_market(data,'US',us_snapshot(now_us, data['markets']['US'].get('runs')))

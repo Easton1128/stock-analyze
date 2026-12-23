@@ -2,6 +2,7 @@
 import os, sys, unittest
 from datetime import date, timedelta
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import market_fetch as m
 import opportunity_fetch as o
 
 DEEP = [100.0] * 200 + [100 - i for i in range(1, 51)]   # 从 100 跌到 50
@@ -131,6 +132,13 @@ class Alerts(unittest.TestCase):
                'FIXED': {'timestamp': t, 'close': [50, 51]}, 'NEW': {'timestamp': t, 'close': [9, 9]}}
         old = {'date': '2026-12-22', 'px': {'OK': 100, 'JUMP': 100, 'FIXED': 100}}
         self.assertEqual(o.split_suspects(raw, dict.fromkeys(raw, 1), old), ['JUMP', 'FIXED', 'NEW'])
+
+    def test_a_prices(self):
+        stocks = [{'code': '600000', 'price': 9.1}, {'code': '300001', 'price': 20}, {'code': '', 'price': 5}]
+        ev = lambda c, d, n: {'SECURITY_CODE': c, 'EX_DIVIDEND_DATE': d + ' 00:00:00', 'BONUS_IT_RATIO': n}
+        d = m.build_a_prices(stocks, {'510300': 4.8, '510999': 0}, [ev('300001', '2026-12-30', 5), ev('300001', '2026-06-01', 4), ev('300001', '2025-06-01', 10), ev('999999', '2026-06-01', 4)], '2026-12-23')
+        self.assertEqual(d, {'date': '2026-12-23', 'px': {'300001': 20, '510300': 4.8, '600000': 9.1},   # 停牌没价的、没代码的不收
+                             'splits': {'300001': [['2025-06-01', 2.0, 1], ['2026-06-01', 1.4, 1]]}})   # 还没到除权日的、名单外的不收
 
 
 if __name__ == '__main__':

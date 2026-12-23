@@ -966,7 +966,7 @@
     <div class="card-title">一次更新持仓 <span class="tag">识别在本机完成</span></div>
     <textarea id="hi_text" rows="4" aria-label="粘贴持仓" placeholder="每行一只：代码 股数 成本价 现价&#10;AAA 10 180.5 192&#10;600000 100 9.8&#10;现金 1200" style="width:100%; box-sizing:border-box; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:10px; border-radius:10px;"></textarea>
     <div class="btn-row" style="margin-top:8px;">
-      <button class="btn" id="btnHiRead">识别</button>
+      <button class="btn" id="btnHiRead">粘贴并识别</button>
       <button class="btn secondary" id="btnHiFile">选文件</button>
     </div>
     <input type="file" id="hi_file" style="display:none;">
@@ -1024,7 +1024,7 @@
   </div>
 
   <div class="card" id="priceUpdateCard" style="display:none;">
-    <div class="card-title">每日市值更新 <span class="tag" id="priceUpdateTag">手动维护，不接外部行情</span></div>
+    <div class="card-title">每日市值更新 <span class="tag" id="priceUpdateTag"></span></div>
     <div class="helper">仓位占比/板块集中度/驾驶舱风险等级默认按"买入成本价"计算。在这里填一下今天的现价，上述指标会自动切换成按"实际市值"计算，同时能看到每只持仓的浮动盈亏。不填也不影响其他功能正常使用。</div>
     <div id="priceUpdateList" style="margin-top:10px;"></div>
     <button class="btn secondary" id="btnSavePrices" style="margin-top:10px; width:100%;">保存今日市值</button>
@@ -1071,7 +1071,7 @@
     </div>
     <button class="btn" id="btnExportFile" style="margin-bottom:8px;">导出备份文件（.json，可用微信/AirDrop/邮件传输到另一台设备）</button>
     <button class="btn secondary" id="btnImportFile" style="margin-bottom:8px;">从备份文件导入</button>
-    <input type="file" id="fileImportInput" accept=".json,application/json" style="display:none;">
+    <input type="file" id="fileImportInput" accept=".json,.txt,application/json,text/plain" style="display:none;">
     <button class="btn secondary" id="btnCopyBackup" style="margin-bottom:8px;">复制备份文本（发到微信/邮件，比传文件更快）</button>
     <div class="field" style="margin-top:6px;">
       <label>粘贴备份文本导入 <span class="unit">从另一台设备复制过来的文本粘贴到这里</span></label>
@@ -1673,7 +1673,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
   </div>
 
   <div class="card" id="lfSplitCard" style="display:none;">
-    <div class="card-title">买入后拆过股</div>
+    <div class="card-title">买入后拆股或送转过</div>
     <div id="lfSplitRows"></div>
     <div class="helper" style="margin-top:8px;">处理之前，这几条不自动填价，也不判断止损。</div>
   </div>
@@ -1681,7 +1681,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
   <div class="card" id="lfStopCard" style="display:none;">
     <div class="card-title">到了止损价 <span class="tag">全部持仓</span></div>
     <div id="lfStopRows"></div>
-    <div class="helper" style="margin-top:8px;">和你买入时自己设的止损价比。卖了就去“计算器”记一笔；决定继续拿，点“看过了”。A 股和韩股用的是你上次填的价格。</div>
+    <div class="helper" style="margin-top:8px;">和你买入时自己设的止损价比。卖了就去“计算器”记一笔；决定继续拿，点“看过了”。韩股用的是你上次填的价格。</div>
   </div>
 
   <div class="card">
@@ -1710,6 +1710,11 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
       <button class="btn secondary" id="btnLfCopy">复制摘要给 AI</button>
     </div>
     <div class="helper" style="margin-top:8px;">摘要只有几行，不含金额，需要 AI 复核时再贴。平时不用。</div>
+    <div id="lfBackup" style="margin-top:10px;"></div>
+    <div class="btn-row" style="margin-top:8px;">
+      <button class="btn secondary" id="btnLfBackup">保存备份</button>
+      <button class="btn secondary" id="btnLfBackupCopy">复制备份文本</button>
+    </div>
   </div>
 
   <div class="card">
@@ -1733,6 +1738,17 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     <div class="card-title">卖出后回看 <span class="tag">近 12 个月 · 美元</span></div>
     <div id="lfSold"></div>
     <div class="helper" style="margin-top:8px;">从卖出价算到最近收盘价，标普用 SPY，都不含股息和手续费。笔数少，只作参考。</div>
+  </div>
+
+  <div class="card">
+    <details><summary class="card-title" style="margin-bottom:0; cursor:pointer;">怎么用最省事</summary>
+      <div class="helper" style="margin-top:10px; line-height:1.9;">
+        <b>平时</b>：不用打开。每月 1 日、机会分到 50 或 75 分、有新个股要核实时，GitHub 会发邮件。<br>
+        <b>买卖之后</b>：券商持仓页截图 → “持仓总览”里点“复制提示词” → 连截图发给 AI → 复制回答 → 回来点“粘贴并识别” → 核对 → 确认。<br>
+        <b>每月一次</b>：现价已填好 → 核对现金 → 保存 → 看止损和偏离 → 记为已月检 → 保存备份。<br>
+        <b>换手机或浏览器</b>：数据只在这个浏览器里。先保存备份，再到新的那边“设置”里导入。
+      </div>
+    </details>
   </div>
 
   <div class="card">
@@ -3535,7 +3551,9 @@ setTimeout(function(){
     marker.style.left = suggested+'%';
 
     var alertBox = document.getElementById('gaugeAlert');
-    if(Math.abs(dev)>=20){
+    if(bucket==='nonA' && lfOn()){
+      alertBox.innerHTML = renderAlert({type:'ok', msg:'美股加减仓只看“月检”。这里的建议仓位来自每日短线评分，仅供参考。'});
+    } else if(Math.abs(dev)>=20){
       alertBox.innerHTML = renderAlert({type:'danger', msg:'仓位偏离预警：实际仓位'+fmtPct(actual,1)+'，市场评分建议仓位'+suggested+'%，偏离'+fmt(Math.abs(dev),1)+'个百分点，建议'+(dev>0?'适度减仓':'可考虑加仓或该等级下持仓过于保守')+'。'});
     } else {
       alertBox.innerHTML = renderAlert({type:'ok', msg:'当前仓位在市场评分建议的安全区间内。'});
@@ -3669,6 +3687,7 @@ setTimeout(function(){
     return d;
   }
   function renderPriceUpdatePanel(){
+    loadPricesA();
     var card = document.getElementById('priceUpdateCard');
     var open = state.positions.filter(function(p){ return p.status==='open' && (portfolioBucket==='all' || p.market===portfolioBucket); });
     if(!open.length){ card.style.display='none'; return; }
@@ -3681,7 +3700,8 @@ setTimeout(function(){
       var ageLabel = age===null ? '从未更新' : (age<1 ? '今天已更新' : ('更新于'+Math.floor(age)+'天前'));
       var ageColor = (age===null || age>=3) ? 'var(--warn)' : 'var(--text-3)';
       var auto = autoPrice(p), val = auto || (hasCurrentPrice(p) ? p.currentPrice : p.entry);
-      if(auto) ageLabel = '已填 '+pxData.date.slice(5)+' 收盘价，未保存';
+      if(auto){ ageLabel = '已填 '+pxDay(p)+' 收盘价，未保存'; ageColor = 'var(--success)'; }
+      else if(splitPending(p)) ageLabel = '拆股或送转过，先到“月检”调整';
       return '<div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft);" data-priceposwrap="'+p.id+'">'
         + '<div style="flex:1; min-width:0;"><div style="font-family:var(--font-display); font-weight:700; font-size:14px;">'+p.code+'</div>'
         + '<div style="font-size:10.5px; color:'+ageColor+';">'+ageLabel+' · 成本'+currency+fmt(p.entry,2)+'</div></div>'
@@ -3954,7 +3974,22 @@ setTimeout(function(){
       exportedAt: nowIso()
     }, null, 0);
   }
-  document.getElementById('btnExportFile').addEventListener('click', function(){
+  function backupDone(msg){ lf = lfClean(Object.assign({}, lf, { lastBackup:lfToday() })); lfStore(); renderLfBackup(); toast(msg); }
+  function renderLfBackup(){
+    var n = lf.lastBackup ? lfDays(lf.lastBackup, lfToday()) : null, late = n===null || n>lf.interval;
+    document.getElementById('lfBackup').innerHTML = late ? lfAlert('warn', n===null ? '还没备份过。清掉浏览器数据，持仓、规则和月检记录就没了。' : '已经 '+n+' 天没备份了。') : '<div class="helper">上次备份：'+lf.lastBackup+(n?'（'+n+' 天前）':'（今天）')+'。</div>';
+  }
+  // 手机优先弹系统分享（可直接发到微信、网盘）；系统分享不收 .json，所以用 .txt，导入时一样能读
+  function backupShare(){
+    var name = '持仓风控终端备份_'+lfToday()+'.txt', file = null;
+    try{ file = new File([lfWithRules(buildExportPayload())], name, {type:'text/plain'}); }catch(e){}
+    if(!(file && navigator.canShare && navigator.share && navigator.canShare({files:[file]}))){ backupDownload(); return; }
+    navigator.share({files:[file], title:name}).then(function(){ backupDone('备份已送出'); }).catch(function(e){ if(e && e.name==='AbortError') toast('没有备份'); else backupDownload(); });
+  }
+  document.getElementById('btnLfBackup').addEventListener('click', backupShare);
+  document.getElementById('btnLfBackupCopy').addEventListener('click', function(){ document.getElementById('btnCopyBackup').click(); });
+  document.getElementById('btnExportFile').addEventListener('click', backupDownload);
+  function backupDownload(){
     var payload = lfWithRules(buildExportPayload());
     var blob = new Blob([payload], {type:'application/json'});
     var url = URL.createObjectURL(blob);
@@ -3963,11 +3998,11 @@ setTimeout(function(){
     a.download = '持仓风控终端备份_'+new Date().toISOString().slice(0,10)+'.json';
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast('备份文件已下载，请传输到另一台设备后导入');
-  });
+    backupDone('备份文件已下载；没看到文件就用“复制备份文本”');
+  }
   document.getElementById('btnCopyBackup').addEventListener('click', function(){
     var payload = lfWithRules(buildExportPayload());
-    var done = function(){ toast('备份文本已复制，去另一台设备粘贴导入即可'); };
+    var done = function(){ backupDone('备份文本已复制，发到微信“文件传输助手”存好'); };
     var fail = function(){
       // 剪贴板API不可用时的兜底：把文本放进粘贴框方便手动全选复制
       var ta = document.getElementById('pasteImportArea');
@@ -4753,9 +4788,9 @@ setTimeout(function(){
     } else if(hasA && devA<=-20){
       suggestions.push({icon:'↑', color:'var(--success-soft)', iconColor:'var(--success)', title:'A股仓位偏低', desc:'实际仓位低于建议'+fmt(Math.abs(devA),1)+'个百分点，体感评分'+suggestA+'分，可考虑加仓。'});
     }
-    if(hasNonA && devUS>=20){
+    if(!lfOn() && hasNonA && devUS>=20){
       suggestions.push({icon:'↓', color:'var(--danger-soft)', iconColor:'var(--danger)', title:'美股仓位过高', desc:'实际仓位超出建议'+fmt(devUS,1)+'个百分点，建议适度减仓。'});
-    } else if(hasNonA && devUS<=-20 && scoreUS>=50){
+    } else if(!lfOn() && hasNonA && devUS<=-20 && scoreUS>=50){
       suggestions.push({icon:'↑', color:'var(--success-soft)', iconColor:'var(--success)', title:'美股仓位偏低', desc:'市场评分'+scoreUS+'分但仓位偏低，可考虑适当加仓。'});
     }
 
@@ -4765,7 +4800,7 @@ setTimeout(function(){
     } else if(scoreA<20){
       suggestions.push({icon:'◈', color:'var(--warn-soft)', iconColor:'var(--warn)', title:'A股极度低迷', desc:'市场评分'+scoreA+'分，极度低迷，仓位系数×'+multA.toFixed(2)+'，建议保持低仓位观望。'});
     }
-    if(scoreUS>=80){
+    if(lfOn()){ /* 低频模式不按每日评分提示美股 */ } else if(scoreUS>=80){
       suggestions.push({icon:'⚠', color:'var(--danger-soft)', iconColor:'var(--danger)', title:'美股极度火热', desc:'市场评分'+scoreUS+'分，注意控制追涨，仓位系数×'+multUS.toFixed(2)+'。'});
     } else if(scoreUS<20){
       suggestions.push({icon:'◈', color:'var(--warn-soft)', iconColor:'var(--warn)', title:'美股极度低迷', desc:'市场评分'+scoreUS+'分，建议保持低仓位观望。'});
@@ -5152,7 +5187,7 @@ setTimeout(function(){
       band: lfInt(o.band,5,1,50), maxTrades: Math.round(lfInt(o.maxTrades,2,0,100)),
       minHold: Math.round(lfInt(o.minHold,90,0,3650)), interval: Math.round(lfInt(o.interval,30,7,365)),
       cash: lfInt(o.cash,0,-1e9,1e9), cashAt: lfDate(o.cashAt), contrib: lfInt(o.contrib,0,-1e9,1e9),
-      lastReview: lfDate(o.lastReview), saved: !!o.saved,
+      lastReview: lfDate(o.lastReview), lastBackup: lfDate(o.lastBackup), saved: !!o.saved,
       history: (Array.isArray(o.history)?o.history:[]).filter(function(h){ return h && lfDate(h.date) && Number(h.total)>=0; })
         .map(function(h){ return { date:lfDate(h.date), total:Number(h.total), flow:Number(h.flow)||0, sp:Number(h.sp)>0?Number(h.sp):null }; })
         .sort(function(a,b){ return a.date<b.date?-1:(a.date>b.date?1:0); }).slice(-240)
@@ -5165,30 +5200,41 @@ setTimeout(function(){
   function lfDays(a, b){ return Math.round((Date.parse(b+'T00:00:00Z') - Date.parse(a+'T00:00:00Z'))/86400000); }
   function lfAddDays(a, n){ return new Date(Date.parse(a+'T00:00:00Z')+n*86400000).toISOString().slice(0,10); }
   // data/prices.json：每个交易日收盘后的通用价目表。只预填到输入框，按保存才写入；比它更晚的手动价不覆盖
-  var pxData = null;
+  // data/prices-a.json：A 股和场内基金的同类文件，约 100 KB，有 A 股持仓才下载
+  var pxData = null, pxDataA = null, pxAsked = false;
+  function pxSrc(p){
+    if(p.market==='A') return { d:pxDataA, k:String(p.code||'').replace(/\D/g,''), days:12 }; // 长假最多休市十来天
+    return lfIsUsd(p) ? { d:pxData, k:String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-'), days:7 } : { d:null };
+  }
+  function pxDay(p){ return pxSrc(p).d.date.slice(5); }
   function pxOf(p){
-    if(!pxData || !lfIsUsd(p) || !lfDate(pxData.date) || lfDays(pxData.date, lfToday())>7) return null;
-    var v = Number(pxData.px[String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-')]);
+    var s = pxSrc(p); if(!s.d || !lfDate(s.d.date) || lfDays(s.d.date, lfToday())>s.days) return null;
+    var v = Number(s.d.px[s.k]);
     return v>0 ? v : null;
   }
   // date 之后发生的拆股合计倍数；shares=true 只算会改变股数的（分拆子公司只影响价格）
   function splitAfter(p, date, shares){
-    var a = (pxData && pxData.splits || {})[String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-')] || [], f = 1, last = '';
-    a.forEach(function(x){ if(x[0]>date && x[0]<=pxData.date && x[1]>0 && (!shares || x[2])){ f *= x[1]; last = x[0]; } });
+    var src = pxSrc(p), a = (src.d && src.d.splits || {})[src.k] || [], f = 1, last = '';
+    a.forEach(function(x){ if(x[0]>date && x[0]<=src.d.date && x[1]>0 && (!shares || x[2])){ f *= x[1]; last = x[0]; } });
     return last ? { f:f, date:last } : null;
   }
   // 买入之后拆过股、还没调整股数和成本的持仓。没处理前不填价、不判断止损
   function splitPending(p){
     var od = lfDate(p.openDate), done = lfDate(p.splitAt);
-    return p.status==='open' && lfIsUsd(p) && od ? splitAfter(p, done>od ? done : od, true) : null;
+    return p.status==='open' && od ? splitAfter(p, done>od ? done : od, true) : null;
   }
   function autoPrice(p){
     var v = splitPending(p) ? null : pxOf(p);
-    return v && !(hasCurrentPrice(p) && p.priceUpdatedAt && String(p.priceUpdatedAt)>=new Date(pxData.generated_at).toISOString()) ? v : null;
+    return v && !(hasCurrentPrice(p) && p.priceUpdatedAt && String(p.priceUpdatedAt)>=new Date(pxSrc(p).d.generated_at).toISOString()) ? v : null;
   }
-  function loadPrices(){
-    fetch('data/prices.json?v='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-      .then(function(d){ if(d && d.px && isFinite(Date.parse(d.generated_at))){ pxData = d; renderLowFreq(); safely(renderPriceUpdatePanel); } }).catch(function(e){ console.error('收盘价', e); });
+  function loadPxFile(name, set){
+    fetch('data/'+name+'?v='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+      .then(function(d){ if(d && d.px && isFinite(Date.parse(d.generated_at))){ set(d); renderLowFreq(); safely(renderPriceUpdatePanel); } }).catch(function(e){ console.error('收盘价', e); });
+  }
+  function loadPrices(){ loadPxFile('prices.json', function(d){ pxData = d; }); loadPricesA(); }
+  function loadPricesA(){
+    if(pxAsked || !state.positions.some(function(p){ return p.status==='open' && p.market==='A'; })) return;
+    pxAsked = true; loadPxFile('prices-a.json', function(d){ pxDataA = d; });
   }
   function lfIsUsd(p){ return p.market==='nonA' && (p.currency||'USD')==='USD'; }
   // 记一笔美元买卖时现金跟着变。成交日早于最近一次填现金的日期，说明那次填的数已经包含它，不再动
@@ -5277,9 +5323,9 @@ setTimeout(function(){
     var a = state.positions.filter(splitPending);
     document.getElementById('lfSplitCard').style.display = a.length ? 'block' : 'none';
     document.getElementById('lfSplitRows').innerHTML = a.map(function(p){
-      var s = splitPending(p), id = reEscape(p.id);
+      var s = splitPending(p), id = reEscape(p.id), c = p.market==='A'?'¥':'$';
       return '<div class="opp-row"><b>'+reEscape(p.code)+'</b><div class="helper" style="margin-top:0;">'+s.date+' '+(s.f>1?'1 股拆成 '+hiShares(s.f)+' 股':hiShares(1/s.f)+' 股合成 1 股')+'：'
-        +hiShares(p.shares)+' 股 × $'+fmt(p.entry,2)+' → '+hiShares(p.shares*s.f)+' 股 × $'+fmt(p.entry/s.f,2)+'</div>'
+        +hiShares(p.shares)+' 股 × '+c+fmt(p.entry,2)+' → '+hiShares(p.shares*s.f)+' 股 × '+c+fmt(p.entry/s.f,2)+'</div>'
         +'<div class="btn-row" style="margin-top:6px;"><button class="btn" data-split="'+id+'" data-do="1">按这个调整</button><button class="btn secondary" data-split="'+id+'">我已改过</button></div></div>';
     }).join('');
   }
@@ -5289,8 +5335,8 @@ setTimeout(function(){
       var s = String(p.id)===d.split && splitPending(p); if(!s) return;
       if(d.do){
         p.shares = Number((p.shares*s.f).toFixed(6));
-        ['entry','expectedEntry','stop','target'].forEach(function(k){ if(p[k]) p[k] = p[k]/s.f; });
-        if(hasCurrentPrice(p) && String(p.priceUpdatedAt||'').slice(0,10)<s.date) p.currentPrice = p.currentPrice/s.f;
+        ['entry','expectedEntry','stop','target'].forEach(function(k){ if(p[k]) p[k] = Number((p[k]/s.f).toFixed(6)); });
+        if(hasCurrentPrice(p) && String(p.priceUpdatedAt||'').slice(0,10)<s.date) p.currentPrice = Number((p.currentPrice/s.f).toFixed(6));
       }
       p.splitAt = s.date;
     });
@@ -5347,7 +5393,7 @@ setTimeout(function(){
   function renderLowFreq(){
     var r = lfCompute(lfToday());
     var stops = lfStops(lfToday()); r.stops = stops.hits.length;
-    lfHome(r); renderLfCompare(); renderLfSplits(); renderLfStops(stops); renderLfSold();
+    lfHome(r); renderLfCompare(); renderLfBackup(); renderLfSplits(); renderLfStops(stops); renderLfSold();
     var banner = document.getElementById('lfCalcBanner');
     banner.innerHTML = !lf.saved ? '' : (r.overLimit
       ? lfAlert('danger','本月美元成交已 '+r.monthTrades+' 笔，达到你定的上限 '+lf.maxTrades+' 笔。按规则，下一笔留到下个月。')
@@ -5374,7 +5420,7 @@ setTimeout(function(){
       var p = state.positions.filter(function(q){ return q.status==='open' && lfIsUsd(q) && String(q.code||'').toUpperCase()===x.code; })[0];
       var age = daysSince(p.priceUpdatedAt), auto = autoPrice(p); if(auto) filled++;
       return '<div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft);">'
-        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(auto?'已填 '+pxData.date.slice(5)+' 收盘价，未保存':splitPending(p)?'拆过股，先在上面调整':age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
+        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(auto?'已填 '+pxDay(p)+' 收盘价，未保存':splitPending(p)?'拆过股，先在上面调整':age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
         +'<input type="number" step="0.01" min="0" inputmode="decimal" data-lfprice="'+reEscape(x.code)+'" value="'+(auto||(hasCurrentPrice(p)?Number(p.currentPrice):(Number(p.entry)||'')))+'" aria-label="'+reEscape(x.code)+' 现价" style="width:110px; text-align:right; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:8px 10px; border-radius:9px;"></div>';
     }).join('') : '<div class="helper">没有美元持仓。买入后在“计算器”里记一笔即可。</div>';
     document.getElementById('lfPriceNote').textContent = filled ? '已自动填好 '+filled+' / '+held.length+' 只的收盘价'+(filled<held.length?'，其余请核对':'')+'。填好现金，点保存。' : '';
@@ -5453,7 +5499,7 @@ setTimeout(function(){
     // 新增资金并入现金并清零，下个月不会重复计算；同一天再点只更新当天这条
     lf = lfClean(Object.assign({}, lf, { lastReview:today, cash:lf.cash+lf.contrib, cashAt:today, contrib:0,
       history: rest.concat([{ date:today, total:total, flow:(old?old.flow:0)+lf.contrib, sp:sp }]) }));
-    lfStore(); renderLowFreq(); toast(sp ? '已完成，下次 '+lfAddDays(today, lf.interval) : '已完成，但没拿到标普点位，这次不参与对比');
+    lfStore(); renderLowFreq(); toast(sp ? '已完成，下次 '+lfAddDays(today, lf.interval)+'。顺手点一下“保存备份”' : '已完成，但没拿到标普点位，这次不参与对比');
   });
   function lfSummary(){
     var r = lfCompute(lfToday());
@@ -5637,7 +5683,12 @@ setTimeout(function(){
     lf = lfClean(Object.assign({}, lf, { cash:b.cash, cashAt:b.cashAt })); lfStore(); localStorage.removeItem(LS_PREFIX+'beforeImport');
     saveSettings(true); savePositions(); fullRefreshUI(); hiRender(); hiUndoShow(); toast('已恢复到更新前');
   });
-  document.getElementById('btnHiRead').addEventListener('click', function(){ hiRead(document.getElementById('hi_text').value); });
+  document.getElementById('btnHiRead').addEventListener('click', function(){
+    var el = document.getElementById('hi_text'), no = function(){ toast('浏览器不让读剪贴板，长按输入框粘贴'); el.focus(); };
+    if(el.value.trim()){ hiRead(el.value); return; }
+    if(!(navigator.clipboard && navigator.clipboard.readText)){ no(); return; }
+    navigator.clipboard.readText().then(function(t){ if(!String(t).trim()){ toast('剪贴板是空的，先去复制持仓'); return; } if(String(t).trim()===HI_PROMPT.trim()){ toast('剪贴板里还是提示词，先把 AI 的回答复制下来'); return; } el.value = t; hiRead(t); }).catch(no);
+  });
   document.getElementById('hi_preview').addEventListener('click', function(e){ if(e.target.id==='btnHiApply') hiApply(); });
   document.getElementById('btnHiFile').addEventListener('click', function(){ document.getElementById('hi_file').click(); });
   function hiDecode(buf){

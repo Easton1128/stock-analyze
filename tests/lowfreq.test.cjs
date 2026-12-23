@@ -5,12 +5,13 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').r
 const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const today = day(0);
 const pos = o => Object.assign({ id: 'x' + Math.random(), market: 'nonA', currency: 'USD', status: 'open', entry: 100, stop: 90, target: 150, shares: 10, openDate: day(-200) }, o);
-function open(positions, lf, opp, px) {
+function open(positions, lf, opp, px, pxA, settings) {
   const errors = [], calls = [];
   const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/', pretendToBeVisual: true, beforeParse(w) {
-    w.fetch = (...a) => { calls.push(a); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
+    w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
     w.addEventListener('error', e => errors.push(e.message));
     w.localStorage.setItem('pwrt_positions', JSON.stringify(positions));
+    if (settings) w.localStorage.setItem('pwrt_settings', JSON.stringify(settings));
     if (lf) w.localStorage.setItem('pwrt_lowfreq', JSON.stringify(lf));
   }});
   const d = dom.window.document;
@@ -53,7 +54,9 @@ test('保存现价同步到同代码所有批次；完成月检后推到下次',
   p.click('btnLfDone'); assert.equal(p.lf().lastReview, today); assert.match(p.t('lfStatus'), /今天不用操作/);
 });
 test('规则不进入 GitHub 同步内容，摘要不含金额', () => {
-  assert.equal((html.match(/lfWithRules\(buildExportPayload\(\)\)/g) || []).length, 2);
+  const sync = html.slice(html.indexOf('var GH_CFG_KEY'), html.indexOf("getElementById('btnGhTokenToggle')")); // 整段同步代码
+  assert.ok(sync.length > 5000); assert.doesNotMatch(sync, /lfWithRules|lowfreq|\blf\./);
+  assert.equal((html.match(/lfWithRules\(buildExportPayload\(\)\)/g) || []).length, 3, '只有分享、下载、复制三种备份带规则');
   const p = open([pos({ code: 'AAA' })], rules({ cash: 777 })); assert.doesNotMatch(p.w.localStorage.getItem('pwrt_settings') || '', /777|lowfreq/);
   let copied = ''; Object.defineProperty(p.w.navigator, 'clipboard', { value: { writeText: s => { copied = s; return Promise.resolve(); } } });
   p.click('btnLfCopy'); assert.match(copied, /AAA 现/); assert.doesNotMatch(copied, /777|\$/); assert.ok(copied.length < 400);
@@ -233,4 +236,43 @@ test('买入后拆过股：先提示，处理前不填价不判止损，调整�
   p.tab('lowfreq'); p.d.querySelector('[data-split="a"][data-do]').click(); p.d.querySelector('[data-split="b"]:not([data-do])').click();
   const s = stored(p); assert.deepEqual([s[0].shares, s[0].entry, s[0].stop, s[0].target, s[0].currentPrice], [20, 50, 45, 75, 55]); assert.deepEqual([s[1].shares, s[1].entry], [10, 100]);
   assert.equal(p.d.getElementById('lfSplitCard').style.display, 'none'); assert.equal(p.d.querySelector('[data-lfprice="AAA"]').value, '55'); assert.deepEqual(p.errors, []);
+});
+test('A 股：有持仓才下载价目表，自动填价、判断止损，送转先提示再调整', async () => {
+  const none = open([pos({ code: 'AAA' })], rules(), null, prices({ AAA: 100 })); await tick(); none.tab('portfolio');
+  assert.equal(none.calls.filter(c => String(c[0]).includes('prices-a')).length, 0, '没有 A 股持仓不下载');
+  const a = o => pos(Object.assign({ market: 'A', currency: 'CNY', shares: 100, openDate: day(-30) }, o));
+  const pxA = prices({ '600000': 8.5, '510300': 4.8, '300001': 10 }, { splits: { '300001': [[day(-40), 2, 1], [day(-10), 1.4, 1]] } });
+  const p = open([a({ id: 'a', code: '600000', entry: 10, stop: 9, target: 12 }), a({ id: 'b', code: '510300', entry: 4, stop: 3.5, target: 6 }), a({ id: 'c', code: '300001', entry: 14, stop: 12.6, target: 21 }), a({ id: 'd', code: '999999', entry: 5, stop: 4, target: 7 })], rules(), null, null, pxA);
+  await tick(); p.tab('lowfreq'); assert.equal(p.calls.filter(c => String(c[0]).includes('prices-a')).length, 1, '只下载一次');
+  assert.match(p.t('lfStopRows'), /600000.*¥8\.50.*止损 ¥9\.00/); assert.doesNotMatch(p.t('lfStopRows'), /510300|300001/, '待调整的不判断止损');
+  assert.match(p.t('lfSplitRows'), /1 股拆成 1\.4 股：100 股 × ¥14\.00 → 140 股 × ¥10\.00/);
+  p.d.querySelector('[data-split="c"][data-do]').click(); const s = stored(p).find(x => x.id === 'c'); assert.deepEqual([s.shares, s.entry, s.stop, s.target], [140, 10, 9, 15]);
+  p.tab('portfolio'); const v = id => p.d.querySelector(`[data-priceinput="${id}"]`).value; assert.deepEqual([v('a'), v('b'), v('c'), v('d')], ['8.5', '4.8', '10', '5']); assert.match(p.t('priceUpdateList'), /已填 \d\d-\d\d 收盘价，未保存/);
+  assert.deepEqual(p.errors, []);
+});
+test('备份：没备份过会提醒，复制、分享成功都记日期，取消不记，内容不含 GitHub 令牌', async () => {
+  const p = open([pos({ code: 'AAA' })], rules()); p.w.localStorage.setItem('pwrt_ghsync_cfg', JSON.stringify({ token: 'SECRET-TOKEN' })); p.tab('lowfreq'); assert.match(p.t('lfBackup'), /还没备份过/);
+  let copied = '', shared = null, cancel = true; const nav = (k, value) => Object.defineProperty(p.w.navigator, k, { value, configurable: true });
+  nav('canShare', () => true); nav('share', o => { shared = o; return cancel ? Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' })) : Promise.resolve(); });
+  p.click('btnLfBackup'); await tick(); assert.match(p.t('lfBackup'), /还没备份过/, '取消分享不算备份'); assert.match(shared.files[0].name, /\.txt$/);
+  cancel = false; p.click('btnLfBackup'); await tick(); assert.match(p.t('lfBackup'), /上次备份.*今天/); assert.equal(p.lf().lastBackup, today);
+  const q = open([pos({ code: 'AAA' })], rules({ lastBackup: day(-31) })); q.w.localStorage.setItem('pwrt_ghsync_cfg', JSON.stringify({ token: 'SECRET-TOKEN' })); q.tab('lowfreq'); assert.match(q.t('lfBackup'), /已经 31 天没备份/);
+  Object.defineProperty(q.w.navigator, 'clipboard', { value: { writeText: s => { copied = s; return Promise.resolve(); } } }); q.click('btnLfBackupCopy'); await tick();
+  assert.equal(q.lf().lastBackup, today); const o = JSON.parse(copied); assert.equal(o.positions[0].code, 'AAA'); assert.equal(o.lowfreq.saved, true); assert.doesNotMatch(copied, /SECRET-TOKEN/);
+});
+test('粘贴并识别：框里空着就读剪贴板，空的、是提示词、不让读都有说法', async () => {
+  const p = open([], rules()); p.tab('portfolio'); let clip = ''; Object.defineProperty(p.w.navigator, 'clipboard', { value: { writeText: s => { clip = s; return Promise.resolve(); }, readText: () => clip === null ? Promise.reject(new Error('x')) : Promise.resolve(clip) } });
+  const toast = () => p.d.body.textContent;
+  p.click('btnHiRead'); await tick(); assert.match(toast(), /剪贴板是空的/);
+  p.click('btnHiPrompt'); await tick(); p.click('btnHiRead'); await tick(); assert.match(toast(), /剪贴板里还是提示词/); assert.equal(p.d.getElementById('hi_text').value, '');
+  clip = null; p.click('btnHiRead'); await tick(); assert.match(toast(), /不让读剪贴板/);
+  clip = 'AAA 10 100 110'; p.click('btnHiRead'); await tick(); assert.match(p.t('hi_preview'), /AAA/); assert.deepEqual(stored(p) || [], [], '确认前不写入'); assert.deepEqual(p.errors, []);
+});
+test('低频模式下，美股不再按每日评分劝加减仓；没设规则和 A 股照旧', () => {
+  const list = [pos({ code: 'AAA' }), pos({ code: '600000', market: 'A', currency: 'CNY' })];
+  const gauge = (lf, bucket) => { const p = open(list, lf); p.tab('portfolio'); p.d.querySelector(`#portfolioBucketSeg [data-bucket="${bucket}"]`).click(); assert.deepEqual(p.errors, []); return p.t('gaugeAlert'); };
+  assert.match(gauge(rules(), 'nonA'), /只看“月检”/); assert.doesNotMatch(gauge(rules(), 'nonA'), /加仓或|适度减仓/);
+  assert.match(gauge(null, 'nonA'), /仓位偏离预警/); assert.match(gauge(rules(), 'A'), /仓位偏离预警/);
+  const tips = lf => { const p = open(list, lf, null, null, null, { marketScoreUS: 85, marketScoreA: 85 }); p.tab('cockpit'); return p.t('mc-suggestionList'); };
+  assert.match(tips(null), /美股极度火热/); assert.match(tips(rules()), /A股极度火热/); assert.doesNotMatch(tips(rules()), /美股仓位(过高|偏低)|美股极度(火热|低迷)/);
 });
