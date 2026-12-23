@@ -11,7 +11,7 @@
   "vix5": 18.9,
   "sectorsBelow": 4,
   "sectorsTotal": 11,
-  "spClose": 7363.65,
+  "spClose": 7363.66,
   "date": "2026-12-23"
  },
  "sectors": {
@@ -20,8 +20,8 @@
    {
     "code": "XLE",
     "name": "能源",
-    "ret12": 44.1,
-    "ret6": 16.1,
+    "ret12": 44.2,
+    "ret6": 16.2,
     "above200": true
    },
    {
@@ -43,8 +43,8 @@
    {
     "code": "XLE",
     "name": "能源",
-    "ret12": 44.1,
-    "ret6": 16.1,
+    "ret12": 44.2,
+    "ret6": 16.2,
     "above200": true
    },
    {
@@ -64,7 +64,7 @@
    {
     "code": "XLK",
     "name": "科技",
-    "ret12": 15.8,
+    "ret12": 15.7,
     "ret6": -8.9,
     "above200": false
    },
@@ -92,28 +92,28 @@
    {
     "code": "XLU",
     "name": "公用事业",
-    "ret12": 5.3,
+    "ret12": 5.4,
     "ret6": -3.4,
     "above200": false
    },
    {
     "code": "XLF",
     "name": "金融",
-    "ret12": 3.1,
+    "ret12": 3.2,
     "ret6": 4.0,
     "above200": true
    },
    {
     "code": "XLC",
     "name": "通信服务",
-    "ret12": 1.5,
-    "ret6": 10.0,
+    "ret12": 1.6,
+    "ret6": 10.1,
     "above200": true
    },
    {
     "code": "XLY",
     "name": "非必需消费",
-    "ret12": -1.9,
+    "ret12": -2.0,
     "ret6": 3.2,
     "above200": true
    }
@@ -134,7 +134,7 @@
    {
     "code": "DECK",
     "name": "Deckers Brands",
-    "price": 75.41,
+    "price": 75.31,
     "drawdown": 65,
     "rank5y": 100,
     "fcfYield": 10.3,
@@ -152,7 +152,7 @@
    {
     "code": "ADBE",
     "name": "Adobe Inc.",
-    "price": 204.12,
+    "price": 204.85,
     "drawdown": 68,
     "rank5y": 98,
     "fcfYield": 9.8,
@@ -170,9 +170,9 @@
    {
     "code": "TMUS",
     "name": "T-Mobile US",
-    "price": 169.65,
+    "price": 170.22,
     "drawdown": 37,
-    "rank5y": 95,
+    "rank5y": 94,
     "fcfYield": 9.4,
     "rev3y": 11,
     "qRev": 7,
@@ -188,8 +188,8 @@
    {
     "code": "CRM",
     "name": "Salesforce",
-    "price": 153.67,
-    "drawdown": 58,
+    "price": 154.02,
+    "drawdown": 57,
     "rank5y": 100,
     "fcfYield": 8.6,
     "rev3y": 32,
@@ -206,9 +206,9 @@
    {
     "code": "INTU",
     "name": "Intuit",
-    "price": 276.37,
+    "price": 277.84,
     "drawdown": 65,
-    "rank5y": 97,
+    "rank5y": 95,
     "fcfYield": 5.6,
     "rev3y": 48,
     "qRev": 12,
@@ -224,7 +224,7 @@
    {
     "code": "LII",
     "name": "Lennox International",
-    "price": 351.7,
+    "price": 351.5,
     "drawdown": 47,
     "rank5y": 98,
     "fcfYield": 5.0,
@@ -248,6 +248,6 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-23T20:16:34+00:00",
+ "generated_at": "2026-12-23T20:22:45+00:00",
  "errors": []
 }
