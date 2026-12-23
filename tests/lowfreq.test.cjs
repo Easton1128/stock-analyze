@@ -164,7 +164,7 @@ test('粘贴更新：加仓反推买入价，减仓先买先卖并计入盈亏�
 });
 test('更新后又改过数据就不能撤销；成交价没填不写入', () => {
   const p = open([pos({ code: 'AAA' })], rules()); read(p, 'AAA 4 100'); p.click('btnHiApply'); assert.equal(stored(p)[0].shares, 10); assert.match(p.t('copyToast'), /AAA 还没填成交价/);
-  p.d.querySelector('[data-hideal]').value = '120'; p.click('btnHiApply'); assert.equal(stored(p)[0].shares, 4); assert.match(p.t('hi_preview'), /美元现金没有跟着变/);
+  p.d.querySelector('[data-hideal]').value = '120'; p.click('btnHiApply'); assert.equal(stored(p)[0].shares, 4); assert.match(p.t('hi_preview'), /美元现金现在是 \$720/);
   p.tab('lowfreq'); p.click('btnLfPrices'); const now = stored(p); p.click('btnHiUndo'); assert.deepEqual(stored(p), now);
 });
 test('认得券商表格：国内、盈透、嘉信、AI 给的表格', () => {
@@ -190,4 +190,37 @@ test('选文件：国标编码的 CSV 能读，Excel 文件给出提示', async 
 test('计算器卖出：部分卖出拆出一条，盈亏进总资金', () => {
   const p = open([pos({ id: '1', code: 'AAA', shares: 10, entry: 100 })]); p.tab('calc'); p.d.querySelector('#calcModeSeg [data-mode="sell"]').click(); p.d.querySelector('#sellMarketSeg [data-market="nonA"]').click(); p.set('sell_select', '1'); p.set('sell_price', '110'); p.set('sell_shares', '4'); p.click('btnConfirmSell');
   assert.deepEqual(stored(p).map(x => [x.status, x.shares, x.realizedPnl, x.planTag]), [['open', 6, undefined, undefined], ['closed', 4, 40, '计划内']]); assert.equal(JSON.parse(p.w.localStorage.getItem('pwrt_settings')).capitalNonA, 40);
+});
+test('记买卖时美元现金自动加减；填现金之前的成交不重复扣；删掉记录会还原', () => {
+  const buy = (p, code, date, status) => { p.tab('calc'); p.d.querySelector('#calcModeSeg [data-mode="buy"]').click(); p.d.querySelector('#screen-calc [data-market="nonA"]').click();
+    for (const [k, v] of Object.entries({ in_code: code, in_entry: '100', in_stop: '90', in_target: '150', in_shares: '3', in_openDate: date, in_status: status || 'open' })) p.set(k, v); p.click('btnAddPosition'); };
+  const p = open([pos({ id: '1', code: 'AAA', shares: 10 })], rules({ cash: 1000, cashAt: day(-5) }));
+  buy(p, 'NEW', today); assert.equal(p.lf().cash, 700); assert.match(p.t('copyToast'), /美元现金剩 \$700/);
+  buy(p, 'OLD', day(-6)); assert.equal(p.lf().cash, 700, '早于填现金的日期'); buy(p, 'WAT', today, 'watch'); assert.equal(p.lf().cash, 700, '候选不动现金');
+  p.d.querySelector('#calcModeSeg [data-mode="sell"]').click(); p.d.querySelector('#sellMarketSeg [data-market="nonA"]').click(); p.set('sell_select', '1'); p.set('sell_price', '110'); p.set('sell_shares', '4'); p.set('sell_closeDate', today); p.click('btnConfirmSell'); assert.equal(p.lf().cash, 1140);
+  p.tab('portfolio'); p.d.querySelector('#portfolioBucketSeg [data-bucket="nonA"]').click(); const id = stored(p).find(x => x.code === 'NEW').id; p.d.querySelector(`[data-del="${id}"]`).click(); assert.equal(p.lf().cash, 1440);
+  p.tab('lowfreq'); assert.equal(p.d.getElementById('lf_cash').value, '1440'); p.set('lf_cash', '900'); p.click('btnLfPrices'); assert.equal(p.lf().cashAt, today); assert.deepEqual(p.errors, []);
+  const n = open([], null); buy(n, 'AAA', today); assert.equal(n.w.localStorage.getItem('pwrt_lowfreq'), null, '没用月检就不碰现金');
+  const m = open([], rules({ cash: 50 })); buy(m, 'AAA', today); assert.equal(m.lf().cash, -250); m.tab('lowfreq'); assert.match(m.t('lfStatus'), /现金算出来是负的/); m.click('btnLfDone'); assert.equal((m.lf().history || []).length, 0);
+});
+test('一次更新时现金跟着买卖变，可以关掉；人民币买卖不动美元现金', () => {
+  const start = () => open([pos({ id: '1', code: 'AAA', shares: 10 })], rules({ cash: 1000 }));
+  const p = start(); read(p, 'AAA 4 100 120\nBBB 2 50\n600000 100 9'); assert.equal(p.d.getElementById('hi_moveCash').checked, true); p.click('btnHiApply'); assert.equal(p.lf().cash, 1000 + 720 - 100); p.click('btnHiUndo'); assert.equal(p.lf().cash, 1000);
+  const q = start(); read(q, 'BBB 2 50'); q.d.getElementById('hi_moveCash').checked = false; q.click('btnHiApply'); assert.equal(q.lf().cash, 1000); assert.match(q.t('hi_preview'), /现金没有变/);
+  const f = open([], rules({ cash: 1000 })); read(f, 'BBB 2 50'); assert.equal(f.d.getElementById('hi_moveCash').checked, false, '第一次录入全部持仓时默认不扣');
+});
+test('到了止损价：月检和首页都标出，自动价优先，点看过了一个周期内不再提醒', async () => {
+  const old = '2020-01-01T00:00:00.000Z', p = open([pos({ id: 'a', code: 'AAA', currentPrice: 100, priceUpdatedAt: old }), pos({ id: 'b', code: '600000', market: 'A', currency: 'CNY', currentPrice: 80, priceUpdatedAt: old }), pos({ code: 'CCC', currentPrice: 95 }), pos({ code: 'DDD', stop: undefined, currentPrice: 5 }), pos({ code: 'EEE', stop: 90, status: 'watch', currentPrice: 1 })], rules({ lastReview: today }), null, prices({ AAA: 88 }));
+  await tick(); p.tab('lowfreq'); const rows = p.t('lfStopRows'); assert.match(rows, /AAA现 \$88\.00 · 止损 \$90\.00/); assert.match(rows, /600000现 ¥80\.00.*天前的价格/); assert.doesNotMatch(rows, /CCC|DDD|EEE/);
+  assert.match(p.t('lfStopNote'), /1 条没到，2 条已到，1 条没设止损/); assert.match(p.t('lfHomeText'), /其他不用操作.*2 条持仓到了你自己设的止损价/); assert.match(p.t('lfStatus'), /除了下面/);
+  p.d.querySelector('[data-stopack="a"]').click(); p.d.querySelector('[data-stopack="b"]').click(); assert.equal(p.d.getElementById('lfStopCard').style.display, 'none'); assert.match(p.t('lfHomeText'), /今天不用操作/); assert.equal(stored(p)[0].stopAck, today);
+  const q = open([pos({ code: 'AAA', currentPrice: 80, stopAck: day(-30) })], rules()); q.tab('lowfreq'); assert.match(q.t('lfStopRows'), /AAA/, '过了一个周期再提醒'); assert.deepEqual(q.errors, []);
+});
+test('卖出后回看：同一天同一只合并，和同期 SPY 比，算不了的写明原因', async () => {
+  const c = (code, d, price, o) => pos(Object.assign({ code, status: 'closed', closeDate: day(d), openDate: day(d - 3), closePrice: price }, o));
+  const list = [c('AAA', -40, 100, { shares: 1 }), c('AAA', -40, 110, { shares: 3 }), c('BBB', -40, 50, { openDate: day(-300) }), c('NOPE', -20, 10), c('SPLT', -20, 1000), c('AAA', 0, 100), c('OLD', -400, 10), c('600000', -20, 10, { market: 'A', currency: 'CNY' })];
+  const p = open(list, rules(), null, prices({ AAA: 129, BBB: 45, SPLT: 100, OLD: 20 }, { spy: { [day(-42)]: 500, [today]: 550 } })); await tick(); p.tab('lowfreq'); const t = p.t('lfSold');
+  assert.match(t, /卖出后平均涨跌\+5\.0%/); assert.match(t, /同期标普 500\+10\.0%/); assert.match(t, /2 笔里，1 笔卖出后跑赢标普（拿着更好），1 笔没跑赢/); assert.match(t, /不满 90 天就卖的 1 笔：之后平均 \+20\.0%/);
+  assert.match(t, /1 笔没有自动价格，1 笔刚卖.*1 笔价格变化太大/); assert.doesNotMatch(t, /OLD|600000/); assert.deepEqual(p.errors, []);
+  const n = open([], rules()); n.tab('lowfreq'); assert.match(n.t('lfSold'), /没有美元卖出记录/); const o = open(list, rules()); o.tab('lowfreq'); assert.match(o.t('lfSold'), /收盘价还没读到/);
 });

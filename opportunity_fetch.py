@@ -145,6 +145,8 @@ def refresh_prices():
     except (FileNotFoundError, ValueError):
         old = {}
     new = close_prices(old)
+    # 两年的 SPY 收盘价，给“卖出后回看”算同期大盘
+    new['spy'] = {datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'): round(c, 2) for t, c, _ in daily('SPY', '2y')}
     with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
         json.dump(new, f, ensure_ascii=False, indent=0)
     os.replace(PRICES + '.tmp', PRICES)
