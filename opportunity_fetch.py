@@ -4,13 +4,14 @@
 只用免费公开数据，不调用 AI：
 - 大盘分、板块：Yahoo 日线，每次运行都更新。
 - 个股：标普 500 名单（维基百科）+ Yahoo 周线 + SEC 财报，6 天内抓过就跳过。
-- data/opportunity-review.json 是人工联网核实的结论；没核实或过期的个股只标「待核实」。
+- data/opportunity-review.json 是人工联网核实的结论；公司出了新财报或满 100 天就失效，变回「待核实」。
+- log 记录每次入选之后跑赢还是跑输标普 500；alerts 记住提醒发到哪一步，避免重复。
 任何一块抓取失败都保留上一份并记进 errors，不用默认值冒充数据。
 规则依据与回测见 README「机会页」。
 """
-import html, json, os, re, sys, time
+import bisect, html, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.request import Request, urlopen
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +25,9 @@ OCF = 'NetCashProvidedByUsedInOperatingActivities'
 CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
 SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
 STOCK_DAYS, REVIEW_DAYS = 6, 100
+HORIZON = {'stock': 365, 'rejected': 365, 'sector': 91}   # 每条记录跟踪多久
+REARM = 20   # 机会分从提醒档回落 20 分以上才重新计数，避免在线附近反复发
+PAGE = 'https://easton1128.github.io/stock-analyze/'
 
 
 def get(url, ua='Mozilla/5.0', tries=3):
@@ -154,8 +158,9 @@ def screen_stocks(today):
     if sum(len(p) >= 200 for p in price.values()) < 300:
         raise RuntimeError('个股行情只拿到 %d 只' % len(price))
     y1 = today.year - 1
-    years, quarters = range(y1 - 4, y1 + 1), past_quarters(today, 3)
-    jobs = [(t, 'CY%d' % y, 'USD') for y in years for t in ('NetIncomeLoss', OCF, *REV)] + [(t, 'CY%d' % y, 'USD') for y in (y1 - 1, y1) for t in (CAPEX, 'ShareBasedCompensation')]
+    # 财年不在 12 月结束的公司，当年的年报可能已经出了，所以要看到 today.year
+    years, quarters = range(y1 - 4, today.year + 1), past_quarters(today, 3)
+    jobs = [(t, 'CY%d' % y, 'USD') for y in years for t in ('NetIncomeLoss', OCF, *REV)] + [(t, 'CY%d' % y, 'USD') for y in (y1 - 1, y1, today.year) for t in (CAPEX, 'ShareBasedCompensation')]
     for y, q in quarters:
         jobs += [(t, 'CY%dQ%d' % (yy, q), 'USD') for yy in (y, y - 1) for t in ('NetIncomeLoss', *REV)] + [(SHARES, 'CY%dQ%d' % (y, q), 'shares')]
     jobs = list(dict.fromkeys(jobs))
@@ -168,7 +173,7 @@ def screen_stocks(today):
         p, c = price.get(r['code'], []), r['cik']
         if len(p) < 200:
             continue
-        y = next((k for k in (y1, y1 - 1) if val('NetIncomeLoss', 'CY%d' % k, c) is not None), y1)
+        y = next((k for k in (today.year, y1, y1 - 1) if val('NetIncomeLoss', 'CY%d' % k, c) is not None), y1)
         f = {'ni': [val('NetIncomeLoss', 'CY%d' % k, c) for k in (y - 2, y - 1, y)], 'ocf': [val(OCF, 'CY%d' % k, c) for k in (y - 2, y - 1, y)],
              'rev': [rev('CY%d' % (y - 3), c), rev('CY%d' % y, c)], 'capex': val(CAPEX, 'CY%d' % y, c), 'sbc': val('ShareBasedCompensation', 'CY%d' % y, c),
              'shares': next((v for v in (val(SHARES, 'CY%dQ%d' % q, c) for q in quarters) if v), None), 'qrev': None, 'qrev0': None, 'qni': None, 'qni0': None, 'quarter': ''}
@@ -180,16 +185,120 @@ def screen_stocks(today):
         res, why = evaluate(p, f)
         stats[why or '入围'] = stats.get(why or '入围', 0) + 1
         if res:
-            out.append({'code': r['code'], 'name': r['name'], **res})
+            out.append({'code': r['code'], 'name': r['name'], 'cik': c, **res})
     return {'date': today.isoformat(), 'checked': sum(stats.values()), 'stats': stats, 'list': sorted(out, key=lambda x: -x['fcfYield'])}
+
+
+def latest_earnings(cik):
+    """最近一次业绩公告（8-K 第 2.02 项）的日期。"""
+    r = json.loads(get('https://data.sec.gov/submissions/CIK%010d.json' % int(cik), 'stock-analyze-research/1.0'))['filings']['recent']
+    return max((d for f, d, i in zip(r['form'], r['filingDate'], r['items']) if f.startswith('8-K') and '2.02' in i), default='')
 
 
 def apply_review(stocks, review, today):
     for s in stocks.get('list', []):
         v = (review.get('stocks') or {}).get(s['code'])
-        fresh = v and (today - date.fromisoformat(v['date'])).days <= REVIEW_DAYS
-        s['review'] = v if fresh else None
+        s['review'], s['reviewWhy'] = None, ''
+        if not v:
+            s['reviewWhy'] = '新入围'
+        elif s.get('earnings', '') > v.get('earnings', v['date']):
+            s['reviewWhy'] = '%s 出了新财报' % s['earnings']
+        elif (today - date.fromisoformat(v['date'])).days > REVIEW_DAYS:
+            s['reviewWhy'] = '核实满 %d 天' % REVIEW_DAYS
+        else:
+            s['review'] = v
     return stocks
+
+
+def picks(data):
+    """今天页面上展示的推荐，以及被核实筛掉的（留作对照）。"""
+    out = [('sector', r['code'], r['name']) for r in (data.get('sectors') or {}).get('top', [])]
+    lst = (data.get('stocks') or {}).get('list', [])
+    out += [('stock', s['code'], s['name']) for s in [x for x in lst if x.get('review') and x['review'].get('ok')][:3]]
+    return out + [('rejected', s['code'], s['name']) for s in lst if s.get('review') and not s['review'].get('ok')]
+
+
+def update_log(log, chosen, day, series):
+    """chosen 里新出现的记一条；没到期的按日线重算入选以来的涨跌和同期标普（都不含股息）。
+    板块每 91 天记一批，对应「每季看一次」；个股跟踪满一年，掉出名单也继续跟。"""
+    active = {(e['kind'], e['code']) for e in log if not e['done']}
+    for kind, code, name in chosen:
+        if kind != 'sector' and (kind, code) not in active:
+            log.append({'kind': kind, 'code': code, 'name': name, 'date': day, 'done': False})
+    batch = max((e['date'] for e in log if e['kind'] == 'sector'), default='')
+    if not batch or (date.fromisoformat(day) - date.fromisoformat(batch)).days >= HORIZON['sector']:
+        log += [{'kind': k, 'code': c, 'name': n, 'date': day, 'done': False} for k, c, n in chosen if k == 'sector']
+    sp = series('^GSPC')
+    for e in log:
+        if e['done']:
+            continue
+        end = (date.fromisoformat(e['date']) + timedelta(days=HORIZON[e['kind']])).isoformat()
+        try:
+            px = series(e['code'])
+        except Exception:
+            e['note'] = '行情取不到，停在上次结果'
+            e['done'] = day >= end
+            continue
+        last = min(px[-1][0], sp[-1][0], end)
+        at = lambda rows, d: rows[max(0, bisect.bisect_right([r[0] for r in rows], d) - 1)][1]
+        e.pop('note', None)
+        e.update(price=round(at(px, e['date']), 2), asof=last, ret=round((at(px, last) / at(px, e['date']) - 1) * 100, 1),
+                 sp=round((at(sp, last) / at(sp, e['date']) - 1) * 100, 1), done=min(px[-1][0], sp[-1][0]) >= end)
+    return log
+
+
+def level(score):
+    return 75 if score >= 75 else (50 if score >= 50 else 0)
+
+
+def plan_alerts(data, st):
+    """返回 [(标题, 正文, 发送成功后要写入的状态)]。st 会就地处理「回落后重新计数」。"""
+    out, m = [], data['market']
+    now, old = level(m['score']), st.get('level', 0)
+    if now > old:
+        tip = '到了约五年一遇的区间，可以按计划分批考虑。' if now == 75 else '跌得比较明显，还没到约五年一遇，先准备好现金和计划。'
+        out.append(('美股机会分到 %d：%s' % (m['score'], m['tier']), '%s 收盘，标普 500 离五年高点跌 %s%%，VIX 五日均 %s，%d / %d 个板块跌破 200 日线。\n\n%s\n\n[打开机会页](%s)'
+                    % (m['date'], m['drawdown'], m['vix5'], m['sectorsBelow'], m['sectorsTotal'], tip, PAGE), {'level': now}))
+    elif m['score'] < old - REARM:
+        st['level'] = now
+    asked = st.setdefault('asked', {})
+    codes = {s['code'] for s in (data.get('stocks') or {}).get('list', [])}
+    for c in [c for c in asked if c not in codes]:
+        del asked[c]
+    todo = [s for s in (data.get('stocks') or {}).get('list', []) if not s.get('review') and asked.get(s['code']) != s['reviewWhy']]
+    if todo:
+        rows = '\n'.join('| %s | %s | %s | 跌 %s%% | %s%% |' % (s['code'], s['name'], s['reviewWhy'], s['drawdown'], s['fcfYield']) for s in todo)
+        out.append(('个股待核实：' + '、'.join(s['code'] for s in todo), '| 代码 | 公司 | 原因 | 离五年高点 | 现金流收益率 |\n|---|---|---|---|---|\n' + rows
+                    + '\n\n把下面这段发给 Claude：\n\n> 核实股票终端的 ' + '、'.join(s['code'] for s in todo)
+                    + '：最近一次财报有没有下调全年指引？股价为什么跌？最大的风险是什么？结论写进 opportunity-review.json 并发布。\n\n没核实前，页面不会把它们列为推荐。',
+                    {'asked': {s['code']: s['reviewWhy'] for s in todo}}))
+    return out
+
+
+def send_issue(title, body):
+    """在本仓库开一个 issue 并 @ 仓库主人，由 GitHub 发通知邮件。"""
+    repo = os.environ['GITHUB_REPOSITORY']
+    owner = repo.split('/')[0]
+    payload = json.dumps({'title': title, 'body': body + '\n\n@' + owner, 'assignees': [owner]}).encode()
+    req = Request('https://api.github.com/repos/%s/issues' % repo, data=payload, method='POST',
+                  headers={'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'], 'Accept': 'application/vnd.github+json', 'User-Agent': 'stock-analyze'})
+    with urlopen(req, timeout=30) as r:
+        r.read()
+
+
+def monthly(data, today):
+    m = data.get('market') or {}
+    return ('月检提醒 %s' % today.strftime('%Y-%m'), '该做月检了，约 5 分钟：填现价和现金 → 看偏离 → 点“记为已月检”。\n\n美股机会分：%s（%s，%s）\n\n[打开终端](%s)'
+            % (m.get('score', '--'), m.get('tier', '--'), m.get('date', '--'), PAGE))
+
+
+def run_alerts(data, send):
+    st = data.setdefault('alerts', {})
+    for title, body, patch in plan_alerts(data, st):
+        send(title, body)            # 先发成功再记状态：宁可偶尔重发，不漏发
+        if 'level' in patch:
+            st['level'] = patch['level']
+        st.setdefault('asked', {}).update(patch.get('asked', {}))
 
 
 def main():
@@ -197,11 +306,15 @@ def main():
     try:
         with open(OUT, encoding='utf-8') as f:
             data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    errors = []
+    except FileNotFoundError:
+        data = {}   # 文件损坏时直接报错退出，不覆盖里面的历史记录
+    if '--monthly' in sys.argv:
+        send_issue(*monthly(data, today))
+        return 0
+    errors, fresh = [], False
     try:
         data['market'], data['sectors'] = market_and_sectors()
+        fresh = True
     except Exception as e:
         errors.append('大盘与板块：%s' % e)
     old = (data.get('stocks') or {}).get('date')
@@ -215,9 +328,30 @@ def main():
             review = json.load(f)
         data['sectorReview'] = review.get('sectors') or {}
         if data.get('stocks'):
+            for s in data['stocks']['list']:
+                try:
+                    s['earnings'] = latest_earnings(s['cik'])
+                except Exception as e:
+                    errors.append('%s 财报日期：%s' % (s['code'], e))
             apply_review(data['stocks'], review, today)
     except Exception as e:
         errors.append('核实记录：%s' % e)
+    if fresh:
+        try:
+            cache = {}
+
+            def series(code):
+                if code not in cache:
+                    cache[code] = [(datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'), c) for t, c, _ in daily(code, '2y')]
+                return cache[code]
+            data['log'] = update_log(data.get('log') or [], picks(data), data['market']['date'], series)
+        except Exception as e:
+            errors.append('结果记录：%s' % e)
+        if os.environ.get('GITHUB_TOKEN') and os.environ.get('GITHUB_REPOSITORY'):
+            try:
+                run_alerts(data, send_issue)
+            except Exception as e:
+                errors.append('提醒：%s' % e)
     data.update(schema=1, generated_at=datetime.now(timezone.utc).isoformat(timespec='seconds'), errors=errors)
     with open(OUT + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=1)

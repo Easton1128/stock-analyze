@@ -122,3 +122,11 @@ test('批量筛选去掉旧模式后仍能算盈亏比', () => {
   const p = open([]); p.tab('scan'); p.set('scan_input', '300570 100 90 150\n688629 100 90 110'); p.click('btnScan');
   assert.match(p.t('scanResultCount'), /符合条件 1 \/ 共2只/); assert.match(p.t('scanResultList'), /300570.*5\.00 : 1/); assert.deepEqual(p.errors, []);
 });
+test('机会页：出新财报的写明原因；战绩按入选以来和标普比', async () => {
+  const e = (kind, code, ret, sp, o) => Object.assign({ kind, code, name: code + ' 公司', date: day(-30), asof: today, ret, sp, done: false }, o);
+  const p = open([], undefined, opp({ stocks: { date: today, list: [Object.assign(stk('NEW', null), { reviewWhy: '2027-02-10 出了新财报' })] },
+    log: [e('stock', 'GA', 12, 5), e('stock', 'GB', -4, 5, { done: true }), e('sector', 'SEA', 0, 0, { date: today }), e('rejected', 'NOO', -20, 5), e('stock', 'BAD', null, undefined, { asof: '' })] })); await tick();
+  assert.match(p.t('oppStocks'), /NEW（2027-02-10 出了新财报）/);
+  assert.match(p.t('oppLog'), /个股：跑赢 1 \/ 2，平均比标普少 1\.0 个百分点/); assert.match(p.t('oppLog'), /GB.*-4\.0%，标普 \+5\.0% · 已结束/);
+  assert.match(p.t('oppLog'), /板块：1 个，刚开始记/); assert.match(p.t('oppLog'), /核实没过的（对照）：跑赢 0 \/ 1/); assert.doesNotMatch(p.t('oppLog'), /BAD/); assert.deepEqual(p.errors, []);
+});

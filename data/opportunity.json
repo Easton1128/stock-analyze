@@ -11,7 +11,7 @@
   "vix5": 18.9,
   "sectorsBelow": 4,
   "sectorsTotal": 11,
-  "spClose": 7363.66,
+  "spClose": 7362.43,
   "date": "2026-12-23"
  },
  "sectors": {
@@ -65,27 +65,27 @@
     "code": "XLK",
     "name": "科技",
     "ret12": 15.7,
-    "ret6": -8.9,
+    "ret6": -9.0,
     "above200": false
    },
    {
     "code": "XLRE",
     "name": "房地产",
-    "ret12": 15.5,
-    "ret6": 2.0,
+    "ret12": 15.6,
+    "ret6": 2.1,
     "above200": true
    },
    {
     "code": "XLB",
     "name": "原材料",
-    "ret12": 11.2,
-    "ret6": -2.7,
+    "ret12": 11.4,
+    "ret6": -2.6,
     "above200": false
    },
    {
     "code": "XLI",
     "name": "工业",
-    "ret12": 9.5,
+    "ret12": 9.6,
     "ret6": -6.1,
     "above200": false
    },
@@ -100,20 +100,20 @@
     "code": "XLF",
     "name": "金融",
     "ret12": 3.2,
-    "ret6": 4.0,
+    "ret6": 4.1,
     "above200": true
    },
    {
     "code": "XLC",
     "name": "通信服务",
-    "ret12": 1.6,
-    "ret6": 10.1,
+    "ret12": 1.5,
+    "ret6": 10.0,
     "above200": true
    },
    {
     "code": "XLY",
     "name": "非必需消费",
-    "ret12": -2.0,
+    "ret12": -1.9,
     "ret6": 3.2,
     "above200": true
    }
@@ -124,9 +124,9 @@
   "checked": 387,
   "stats": {
    "跌幅不够": 334,
-   "入围": 6,
-   "三年业绩没过": 13,
-   "缺财报数据": 21,
+   "入围": 7,
+   "三年业绩没过": 11,
+   "缺财报数据": 22,
    "不够便宜": 8,
    "最新一季变差": 5
   },
@@ -134,25 +134,30 @@
    {
     "code": "DECK",
     "name": "Deckers Brands",
-    "price": 75.31,
+    "cik": "910521",
+    "price": 75.13,
     "drawdown": 65,
     "rank5y": 100,
-    "fcfYield": 10.3,
+    "fcfYield": 10.4,
     "rev3y": 51,
     "qRev": 3,
     "qNi": 17,
     "quarter": "2026Q3",
+    "earnings": "2026-10-22",
     "review": {
      "date": "2026-12-23",
      "ok": false,
      "note": "10 月下调全年销售指引",
-     "url": "https://finance.yahoo.com/markets/stocks/articles/hoka-ugg-shoes-owner-deckers-130632984.html"
-    }
+     "url": "https://finance.yahoo.com/markets/stocks/articles/hoka-ugg-shoes-owner-deckers-130632984.html",
+     "earnings": "2026-10-22"
+    },
+    "reviewWhy": ""
    },
    {
     "code": "ADBE",
     "name": "Adobe Inc.",
-    "price": 204.85,
+    "cik": "796343",
+    "price": 204.54,
     "drawdown": 68,
     "rank5y": 98,
     "fcfYield": 9.8,
@@ -160,17 +165,21 @@
     "qRev": 13,
     "qNi": 3,
     "quarter": "2026Q3",
+    "earnings": "2026-12-09",
     "review": {
      "date": "2026-12-23",
      "ok": false,
      "note": "2027 财年营收指引低于预期，扣掉多出的一周约只增 3%",
-     "url": "https://www.fool.com/earnings/call-transcripts/2026/12/10/adobe-adbe-q4-2026-earnings-call-transcript/"
-    }
+     "url": "https://www.fool.com/earnings/call-transcripts/2026/12/10/adobe-adbe-q4-2026-earnings-call-transcript/",
+     "earnings": "2026-12-09"
+    },
+    "reviewWhy": ""
    },
    {
     "code": "TMUS",
     "name": "T-Mobile US",
-    "price": 170.22,
+    "cik": "1283699",
+    "price": 170.3,
     "drawdown": 37,
     "rank5y": 94,
     "fcfYield": 9.4,
@@ -178,53 +187,87 @@
     "qRev": 7,
     "qNi": 27,
     "quarter": "2026Q3",
+    "earnings": "2026-10-28",
     "review": {
      "date": "2026-12-23",
      "ok": true,
      "note": "10 月财报上调全年利润和现金流指引；风险是负债高、SpaceX 可能进入手机业务",
-     "url": "https://www.sec.gov/Archives/edgar/data/0001283699/000128369926000128/tmus09302026ex992.htm"
-    }
+     "url": "https://www.sec.gov/Archives/edgar/data/0001283699/000128369926000128/tmus09302026ex992.htm",
+     "earnings": "2026-10-28"
+    },
+    "reviewWhy": ""
+   },
+   {
+    "code": "INTU",
+    "name": "Intuit",
+    "cik": "896878",
+    "price": 277.48,
+    "drawdown": 65,
+    "rank5y": 96,
+    "fcfYield": 8.9,
+    "rev3y": 49,
+    "qRev": 12,
+    "qNi": 56,
+    "quarter": "2026Q3",
+    "earnings": "2026-11-19",
+    "review": {
+     "date": "2026-12-23",
+     "ok": false,
+     "note": "11 月下调全年营收指引",
+     "url": "https://sec-api.io/insights/intuit-intu-q1-fy2027-earnings-revenue-4-35bn-operating-income-63-3-68bn-mailchimp-sale-sec-filing-analysis",
+     "earnings": "2026-11-19"
+    },
+    "reviewWhy": ""
    },
    {
     "code": "CRM",
     "name": "Salesforce",
-    "price": 154.02,
-    "drawdown": 57,
+    "cik": "1108524",
+    "price": 153.65,
+    "drawdown": 58,
     "rank5y": 100,
     "fcfYield": 8.6,
     "rev3y": 32,
     "qRev": 13,
     "qNi": -2,
     "quarter": "2026Q3",
+    "earnings": "2026-12-02",
     "review": {
      "date": "2026-12-23",
      "ok": true,
      "note": "12 月财报上调全年营收指引；风险是四季度指引略低于预期、AI 可能冲击软件收费",
-     "url": "https://investor.salesforce.com/news/news-details/2026/Salesforce-Delivers-Record-Third-Quarter-Fiscal-2027-Results/default.aspx"
-    }
+     "url": "https://investor.salesforce.com/news/news-details/2026/Salesforce-Delivers-Record-Third-Quarter-Fiscal-2027-Results/default.aspx",
+     "earnings": "2026-12-02"
+    },
+    "reviewWhy": ""
    },
    {
-    "code": "INTU",
-    "name": "Intuit",
-    "price": 277.84,
-    "drawdown": 65,
-    "rank5y": 95,
-    "fcfYield": 5.6,
-    "rev3y": 48,
-    "qRev": 12,
-    "qNi": 56,
-    "quarter": "2026Q3",
+    "code": "FICO",
+    "name": "Fair Isaac",
+    "cik": "814547",
+    "price": 625.16,
+    "drawdown": 74,
+    "rank5y": 99,
+    "fcfYield": 6.2,
+    "rev3y": 67,
+    "qRev": 26,
+    "qNi": 30,
+    "quarter": "2026Q2",
+    "earnings": "2026-11-04",
     "review": {
      "date": "2026-12-23",
      "ok": false,
-     "note": "11 月下调全年营收指引",
-     "url": "https://sec-api.io/insights/intuit-intu-q1-fy2027-earnings-revenue-4-35bn-operating-income-63-3-68bn-mailchimp-sale-sec-filing-analysis"
-    }
+     "note": "11 月没给 2027 财年指引，称房贷评分改定制定价、前景不确定，另有反垄断和解",
+     "url": "https://www.sec.gov/Archives/edgar/data/0000814547/000081454726000037/exhibit991erq42026.htm",
+     "earnings": "2026-11-04"
+    },
+    "reviewWhy": ""
    },
    {
     "code": "LII",
     "name": "Lennox International",
-    "price": 351.5,
+    "cik": "1069202",
+    "price": 351.49,
     "drawdown": 47,
     "rank5y": 98,
     "fcfYield": 5.0,
@@ -232,12 +275,15 @@
     "qRev": 10,
     "qNi": -15,
     "quarter": "2026Q3",
+    "earnings": "2026-10-28",
     "review": {
      "date": "2026-12-23",
      "ok": false,
      "note": "10 月下调全年营收、每股收益和现金流指引",
-     "url": "https://www.sec.gov/Archives/edgar/data/0001069202/000106920226000094/lii-20260930xexx991pressre.htm"
-    }
+     "url": "https://www.sec.gov/Archives/edgar/data/0001069202/000106920226000094/lii-20260930xexx991pressre.htm",
+     "earnings": "2026-10-28"
+    },
+    "reviewWhy": ""
    }
   ]
  },
@@ -248,6 +294,118 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-23T20:22:45+00:00",
- "errors": []
+ "generated_at": "2026-12-23T20:33:46+00:00",
+ "errors": [],
+ "log": [
+  {
+   "kind": "stock",
+   "code": "TMUS",
+   "name": "T-Mobile US",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 170.29,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "stock",
+   "code": "CRM",
+   "name": "Salesforce",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 153.68,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "rejected",
+   "code": "DECK",
+   "name": "Deckers Brands",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 75.09,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "rejected",
+   "code": "ADBE",
+   "name": "Adobe Inc.",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 204.6,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "rejected",
+   "code": "INTU",
+   "name": "Intuit",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 277.54,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "rejected",
+   "code": "LII",
+   "name": "Lennox International",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 351.4,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "sector",
+   "code": "XLE",
+   "name": "能源",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 61.45,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "sector",
+   "code": "XLV",
+   "name": "医疗保健",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 179.57,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "sector",
+   "code": "XLP",
+   "name": "必需消费",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 88.27,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  },
+  {
+   "kind": "rejected",
+   "code": "FICO",
+   "name": "Fair Isaac",
+   "date": "2026-12-23",
+   "done": false,
+   "price": 625.16,
+   "asof": "2026-12-23",
+   "ret": 0.0,
+   "sp": 0.0
+  }
+ ]
 }

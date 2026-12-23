@@ -1560,7 +1560,7 @@
     <div id="oppWarn"></div>
     <div class="opp-mini"></div>
     <div id="oppParts"></div>
-    <div class="helper" style="margin-top:8px;">1999 年以来到过 75 分的有 5 段：2001-03、2008-09、2020-03、2022-06、2025-04。首次到 75 分买标普 500，一年后平均涨 20%（最差跌 5%），平时平均涨 10%。只有 5 次，参考用。</div>
+    <div class="helper" style="margin-top:8px;">1999 年以来到 75 分共 12 次，集中在 5 段行情：2001–02、2008–11、2020、2022、2025。之后一年标普 500 平均涨 12%（平时 10%），4 次是亏的，最差跌 20%。到线说明便宜了，不说明已经见底，所以要分批。</div>
   </div>
   <div class="card">
     <div class="card-title">板块：当前最强，最多 3 个 <span class="tag" id="oppSectorDate">--</span></div>
@@ -1570,9 +1570,14 @@
   <div class="card">
     <div class="card-title">个股：约五年一遇的低位，最多 3 只 <span class="tag" id="oppStockDate">--</span></div>
     <div id="oppStocks"></div>
-    <div class="helper" style="margin-top:8px;">规则：标普 500 里跌 35% 以上、处在自己五年最深的一成；三年都盈利且营收增长；最新一季没明显变差；扣掉股权激励后的自由现金流收益率 5% 以上；再联网核实公司没有下调全年指引。类似深跌的股票历史上仍有约四分之一在一年后亏损，而且回测只含现在还在指数里的公司，实际会更差。这是研究名单，不是买入建议。</div>
+    <div class="helper" style="margin-top:8px;">规则：标普 500 里跌 35% 以上、处在自己五年最深的一成；三年都盈利且营收增长；最新一季没明显变差；扣掉股权激励后的自由现金流收益率 5% 以上；再联网核实公司没有下调全年指引。按当时能看到的财报回测 2012 年以来：每月取前三，一年后平均 +22%，同期标普 +18%，但有 30% 亏损，只涉及 32 家公司，近三年里两年跑输。回测不含已退市和被移出指数的公司，实际会更差。优势没有被证明，这是研究名单，不是买入建议。</div>
   </div>
 
+  <div class="card">
+    <div class="card-title">推荐之后怎么样 <span class="tag" id="oppLogDate">--</span></div>
+    <div id="oppLog"></div>
+    <div class="helper" style="margin-top:8px;">从入选当天收盘算起，和同期标普 500 比，都不含股息。个股跟踪一年，掉出名单也继续跟；板块每季记一批。</div>
+  </div>
   <div class="card">
     <div class="card-title">市场状态提示 <span class="tag" id="marketNoteDate">按最近一次更新</span></div>
     <div class="alert warn"><i class="dot"></i><div id="marketNoteText">近期市场波动剧烈，板块轮动快，出现过单周暴跌后又快速反弹的情况。这种阶段不建议追高新入场，优先等待板块企稳、缩量回踩确认后再用下面的工具筛选，而不是急着找"现在能买"的名单。</div></div>
@@ -5302,7 +5307,7 @@ setTimeout(function(){
     var m = d && d.market, minis = document.querySelectorAll('.opp-mini');
     if(!m){
       minis.forEach(function(el){ el.innerHTML = '<div class="helper">'+(err?'机会数据没读到，请检查网络后重开。':'正在读取…')+'</div>'; });
-      ['oppSectors','oppStocks'].forEach(function(id){ oppHtml(id, '<div class="helper">'+(err?'没读到数据。':'正在读取…')+'</div>'); });
+      ['oppSectors','oppStocks','oppLog'].forEach(function(id){ oppHtml(id, '<div class="helper">'+(err?'没读到数据。':'正在读取…')+'</div>'); });
       return;
     }
     var line = m.score>=75 ? '到了约五年一遇的区间，可以拿出预留现金分批考虑。' : (m.score>=50 ? '跌得比较明显，但还没到约五年一遇。' : '现在不是约五年一遇的机会，按月检计划走就行。');
@@ -5334,9 +5339,25 @@ setTimeout(function(){
         +'<div class="helper">联网核实（'+reEscape(x.review.date.slice(5))+'）：'+reEscape(x.review.note)+oppLink(x.review.url)+'</div></div>';
     }).join('') || '<div class="helper">目前没有通过核实的个股，空着就是结论。</div>';
     var wait = all.filter(function(x){ return !x.review; }), no = all.filter(function(x){ return x.review && !x.review.ok; });
-    if(wait.length) h += '<div class="helper" style="margin-top:10px;">公式入围、待联网核实：'+wait.map(function(x){ return reEscape(x.code); }).join('、')+'</div>';
+    if(wait.length) h += '<div class="helper" style="margin-top:10px;">公式入围、待联网核实：'+wait.map(function(x){ return reEscape(x.code)+(x.reviewWhy?'（'+reEscape(x.reviewWhy)+'）':''); }).join('、')+'</div>';
     if(no.length) h += '<details style="margin-top:10px;"><summary class="helper" style="cursor:pointer;">公式入围但核实没过（'+no.length+'）</summary>'+no.map(function(x){ return '<div class="helper"><b>'+reEscape(x.code)+'</b>：'+reEscape(x.review.note)+oppLink(x.review.url)+'</div>'; }).join('')+'</details>';
     oppHtml('oppStocks', h);
+    renderOppLog(d.log||[]);
+  }
+  function renderOppLog(log){
+    var rows = log.filter(function(e){ return isFinite(Number(e.ret)) && isFinite(Number(e.sp)) && e.asof; });
+    setText('oppLogDate', rows.length ? rows.map(function(e){ return e.asof; }).sort().pop() : '--');
+    function avgDiff(a){ return a.reduce(function(s,e){ return s+(e.ret-e.sp); },0)/a.length; }
+    function part(kind, title){
+      var a = rows.filter(function(e){ return e.kind===kind; }).sort(function(x,y){ return x.date<y.date?1:-1; });
+      if(!a.length) return '';
+      var started = a.filter(function(e){ return e.asof>e.date; }), win = started.filter(function(e){ return e.ret>e.sp; }).length;
+      var head = title+'：'+(started.length ? '跑赢 '+win+' / '+started.length+'，平均比标普'+(avgDiff(started)>=0?'多 ':'少 ')+fmt(Math.abs(avgDiff(started)),1)+' 个百分点' : a.length+' 个，刚开始记');
+      if(kind==='rejected') return '<div class="opp-row"><div class="helper">'+head+'。如果它们反而涨得更好，说明核实标准要改。</div></div>';
+      return '<div class="opp-row"><div style="font-size:13px; font-weight:600;">'+head+'</div>'+a.slice(0,12).map(function(e){
+        return '<div class="helper">'+reEscape(e.name)+' '+reEscape(e.code)+' · '+reEscape(e.date)+' 起 '+lfSigned(e.ret,1)+'%，标普 '+lfSigned(e.sp,1)+'%'+(e.done?' · 已结束':'')+(e.note?' · '+reEscape(e.note):'')+'</div>'; }).join('')+'</div>';
+    }
+    oppHtml('oppLog', part('stock','个股')+part('sector','板块')+part('rejected','核实没过的（对照）') || '<div class="helper">还没有记录。</div>');
   }
   function loadOpportunity(){
     renderOpportunity(null);

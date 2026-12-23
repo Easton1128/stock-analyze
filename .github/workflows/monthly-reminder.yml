@@ -1,0 +1,24 @@
+name: Monthly Check Reminder
+
+# 每月 1 日早上开一个 issue 并 @ 仓库主人，由 GitHub 发邮件提醒做月检。手动运行可用来测试邮件。
+on:
+  schedule:
+    - cron: '0 9 1 * *'
+      timezone: 'Europe/Madrid'
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Send reminder
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 opportunity_fetch.py --monthly

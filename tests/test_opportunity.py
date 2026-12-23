@@ -1,6 +1,6 @@
 """机会抓取规则离线测试（虚构数据）。运行：python -m unittest discover tests"""
 import os, sys, unittest
-from datetime import date
+from datetime import date, timedelta
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import opportunity_fetch as o
 
@@ -44,6 +44,74 @@ class Rules(unittest.TestCase):
         rv = {'stocks': {'A': {'date': '2026-12-01', 'ok': True}, 'B': {'date': '2026-06-01', 'ok': True}}}
         s = o.apply_review({'list': [{'code': c} for c in 'ABC']}, rv, date(2026, 12, 23))['list']
         self.assertEqual([bool(x['review']) for x in s], [True, False, False])
+
+    def test_new_earnings_expires_review(self):
+        rv = {'stocks': {c: {'date': '2026-12-23', 'earnings': '2026-10-28', 'ok': True} for c in 'AB'}}
+        a, b = o.apply_review({'list': [{'code': 'A', 'earnings': '2027-02-10'}, {'code': 'B', 'earnings': '2026-10-28'}]}, rv, date(2027, 2, 11))['list']
+        self.assertEqual((a['review'], a['reviewWhy']), (None, '2027-02-10 出了新财报'))
+        self.assertTrue(b['review'])
+
+
+def rows(start, prices):
+    return [((date.fromisoformat(start) + timedelta(days=i)).isoformat(), p) for i, p in enumerate(prices)]
+
+
+class Log(unittest.TestCase):
+    def test_track(self):
+        px = {'^GSPC': rows('2026-01-01', [100 + i * .1 for i in range(500)]), 'A': rows('2026-01-01', [50] * 10 + [60] * 490), 'S': rows('2026-01-01', [10] * 500)}
+        cut = lambda n: (lambda c: px[c][:n])
+        log = o.update_log([], [('stock', 'A', 'a'), ('sector', 'S', 's')], '2026-01-05', cut(5))
+        self.assertEqual([(e['code'], e['ret'], e['done']) for e in log], [('A', 0, False), ('S', 0, False)])
+        log = o.update_log(log, [('stock', 'A', 'a')], '2026-01-21', cut(21))
+        self.assertEqual((len(log), log[0]['ret'], log[0]['sp']), (2, 20.0, 1.6))      # 不重复记
+        log = o.update_log(log, [('sector', 'S', 's')], '2026-04-10', cut(100))         # 满 91 天换新一批，A 掉出名单仍在跟
+        self.assertEqual([(e['code'], e['date'], e['done']) for e in log], [('A', '2026-01-05', False), ('S', '2026-01-05', True), ('S', '2026-04-10', False)])
+        log = o.update_log(log, [('stock', 'A', 'a')], '2027-05-01', cut(486))          # 一年到期锁定，再入选另起一条
+        self.assertEqual([(e['code'], e['date'], e['asof'], e['done']) for e in log if e['code'] == 'A'][0], ('A', '2026-01-05', '2027-01-05', True))
+        self.assertTrue(any(e['code'] == 'A' and e['date'] == '2027-05-01' for e in o.update_log(log, [('stock', 'A', 'a')], '2027-05-01', cut(486))))
+
+    def test_missing_quote(self):
+        def series(c):
+            if c != '^GSPC':
+                raise RuntimeError('退市')
+            return rows('2026-01-01', [100] * 30)
+        e = o.update_log([{'kind': 'stock', 'code': 'X', 'name': 'x', 'date': '2026-01-02', 'done': False, 'ret': -5, 'sp': 1}], [], '2026-01-30', series)[0]
+        self.assertEqual((e['ret'], e['done'], bool(e['note'])), (-5, False, True))
+
+
+def snap(score, *stocks):
+    return {'market': {'score': score, 'tier': 't', 'date': 'd', 'drawdown': 1, 'vix5': 1, 'sectorsBelow': 1, 'sectorsTotal': 11},
+            'stocks': {'list': [{'code': c, 'name': c, 'drawdown': 40, 'fcfYield': 6, 'review': None, 'reviewWhy': w} for c, w in stocks]}}
+
+
+class Alerts(unittest.TestCase):
+    def run_scores(self, scores):
+        st, sent = {}, []
+        for x in scores:
+            o.run_alerts({**snap(x), 'alerts': st}, lambda t, b: sent.append(x))
+        return sent
+
+    def test_score(self):
+        self.assertEqual(self.run_scores([23, 49]), [])
+        self.assertEqual(self.run_scores([49, 51, 52, 45, 55, 76, 80, 60, 77]), [51, 76])   # 在线附近来回不重复发
+        self.assertEqual(self.run_scores([80, 20, 60]), [80, 60])                            # 回落够多后重新计数
+
+    def test_stock(self):
+        st, sent = {}, []
+        send = lambda t, b: sent.append((t, b))
+        for s in (snap(20, ('A', '新入围')), snap(20, ('A', '新入围')), snap(20, ('A', '2027-02-10 出了新财报')), snap(20), snap(20, ('A', '新入围'))):
+            o.run_alerts({**s, 'alerts': st}, send)
+        self.assertEqual([t for t, _ in sent], ['个股待核实：A'] * 3)
+        self.assertIn('有没有下调全年指引', sent[0][1])
+
+    def test_failed_send_retries(self):
+        st = {}
+        with self.assertRaises(OSError):
+            o.run_alerts({**snap(80), 'alerts': st}, lambda t, b: (_ for _ in ()).throw(OSError()))
+        self.assertEqual(len(o.plan_alerts(snap(80), st)), 1)
+
+    def test_monthly(self):
+        self.assertEqual(o.monthly(snap(23), date(2027, 1, 1))[0], '月检提醒 2027-01')
 
 
 if __name__ == '__main__':
