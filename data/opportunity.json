@@ -1,17 +1,17 @@
 {
  "market": {
-  "score": 20,
+  "score": 22,
   "tier": "平常",
   "parts": [
-   9.6,
+   9.4,
    3.9,
-   6.8
+   9.1
   ],
-  "drawdown": 5.8,
+  "drawdown": 5.7,
   "vix5": 18.9,
-  "sectorsBelow": 3,
+  "sectorsBelow": 4,
   "sectorsTotal": 11,
-  "spClose": 7369.14,
+  "spClose": 7376.8,
   "date": "2026-12-23"
  },
  "sectors": {
@@ -20,22 +20,22 @@
    {
     "code": "XLE",
     "name": "能源",
-    "ret12": 44.3,
-    "ret6": 16.3,
+    "ret12": 44.1,
+    "ret6": 16.1,
     "above200": true
    },
    {
     "code": "XLV",
     "name": "医疗保健",
-    "ret12": 18.5,
+    "ret12": 18.4,
     "ret6": 18.2,
     "above200": true
    },
    {
     "code": "XLP",
     "name": "必需消费",
-    "ret12": 16.4,
-    "ret6": 6.4,
+    "ret12": 16.3,
+    "ret6": 6.3,
     "above200": true
    }
   ],
@@ -43,43 +43,43 @@
    {
     "code": "XLE",
     "name": "能源",
-    "ret12": 44.3,
-    "ret6": 16.3,
+    "ret12": 44.1,
+    "ret6": 16.1,
     "above200": true
    },
    {
     "code": "XLV",
     "name": "医疗保健",
-    "ret12": 18.5,
+    "ret12": 18.4,
     "ret6": 18.2,
     "above200": true
    },
    {
     "code": "XLP",
     "name": "必需消费",
-    "ret12": 16.4,
-    "ret6": 6.4,
+    "ret12": 16.3,
+    "ret6": 6.3,
     "above200": true
    },
    {
     "code": "XLK",
     "name": "科技",
-    "ret12": 15.7,
-    "ret6": -8.9,
+    "ret12": 16.2,
+    "ret6": -8.5,
     "above200": false
    },
    {
     "code": "XLRE",
     "name": "房地产",
-    "ret12": 15.7,
+    "ret12": 15.6,
     "ret6": 2.1,
     "above200": true
    },
    {
     "code": "XLB",
     "name": "原材料",
-    "ret12": 11.5,
-    "ret6": -2.4,
+    "ret12": 11.4,
+    "ret6": -2.5,
     "above200": false
    },
    {
@@ -92,22 +92,22 @@
    {
     "code": "XLU",
     "name": "公用事业",
-    "ret12": 5.5,
-    "ret6": -3.3,
-    "above200": true
+    "ret12": 5.4,
+    "ret6": -3.4,
+    "above200": false
    },
    {
     "code": "XLF",
     "name": "金融",
-    "ret12": 3.3,
-    "ret6": 4.2,
+    "ret12": 3.2,
+    "ret6": 4.0,
     "above200": true
    },
    {
     "code": "XLC",
     "name": "通信服务",
-    "ret12": 1.6,
-    "ret6": 10.1,
+    "ret12": 1.5,
+    "ret6": 10.0,
     "above200": true
    },
    {
@@ -135,10 +135,10 @@
     "code": "DECK",
     "name": "Deckers Brands",
     "cik": "910521",
-    "price": 75.08,
+    "price": 75.22,
     "drawdown": 65,
     "rank5y": 100,
-    "fcfYield": 10.4,
+    "fcfYield": 10.3,
     "rev3y": 51,
     "qRev": 3,
     "qNi": 17,
@@ -157,7 +157,7 @@
     "code": "ADBE",
     "name": "Adobe Inc.",
     "cik": "796343",
-    "price": 204.92,
+    "price": 205.05,
     "drawdown": 68,
     "rank5y": 98,
     "fcfYield": 9.8,
@@ -179,10 +179,10 @@
     "code": "TMUS",
     "name": "T-Mobile US",
     "cik": "1283699",
-    "price": 170.25,
+    "price": 169.48,
     "drawdown": 37,
-    "rank5y": 94,
-    "fcfYield": 9.4,
+    "rank5y": 95,
+    "fcfYield": 9.5,
     "rev3y": 11,
     "qRev": 7,
     "qNi": 27,
@@ -201,10 +201,10 @@
     "code": "INTU",
     "name": "Intuit",
     "cik": "896878",
-    "price": 277.57,
+    "price": 278.86,
     "drawdown": 65,
-    "rank5y": 96,
-    "fcfYield": 8.9,
+    "rank5y": 95,
+    "fcfYield": 8.8,
     "rev3y": 49,
     "qRev": 12,
     "qNi": 56,
@@ -223,7 +223,7 @@
     "code": "CRM",
     "name": "Salesforce",
     "cik": "1108524",
-    "price": 153.75,
+    "price": 153.77,
     "drawdown": 58,
     "rank5y": 100,
     "fcfYield": 8.6,
@@ -245,7 +245,7 @@
     "code": "FICO",
     "name": "Fair Isaac",
     "cik": "814547",
-    "price": 625.44,
+    "price": 624.15,
     "drawdown": 74,
     "rank5y": 99,
     "fcfYield": 6.2,
@@ -267,7 +267,7 @@
     "code": "LII",
     "name": "Lennox International",
     "cik": "1069202",
-    "price": 351.42,
+    "price": 351.6,
     "drawdown": 47,
     "rank5y": 98,
     "fcfYield": 5.0,
@@ -294,7 +294,7 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-23T20:49:54+00:00",
+ "generated_at": "2026-12-23T20:57:25+00:00",
  "errors": [],
  "log": [
   {
@@ -303,7 +303,7 @@
    "name": "T-Mobile US",
    "date": "2026-12-23",
    "done": false,
-   "price": 170.2,
+   "price": 169.51,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -314,7 +314,7 @@
    "name": "Salesforce",
    "date": "2026-12-23",
    "done": false,
-   "price": 153.7,
+   "price": 153.79,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -325,7 +325,7 @@
    "name": "Deckers Brands",
    "date": "2026-12-23",
    "done": false,
-   "price": 75.08,
+   "price": 75.23,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -336,7 +336,7 @@
    "name": "Adobe Inc.",
    "date": "2026-12-23",
    "done": false,
-   "price": 204.95,
+   "price": 205.09,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -347,7 +347,7 @@
    "name": "Intuit",
    "date": "2026-12-23",
    "done": false,
-   "price": 277.54,
+   "price": 278.94,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -358,7 +358,7 @@
    "name": "Lennox International",
    "date": "2026-12-23",
    "done": false,
-   "price": 351.66,
+   "price": 351.5,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -369,7 +369,7 @@
    "name": "能源",
    "date": "2026-12-23",
    "done": false,
-   "price": 61.53,
+   "price": 61.44,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -380,7 +380,7 @@
    "name": "医疗保健",
    "date": "2026-12-23",
    "done": false,
-   "price": 179.81,
+   "price": 179.78,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -391,7 +391,7 @@
    "name": "必需消费",
    "date": "2026-12-23",
    "done": false,
-   "price": 88.42,
+   "price": 88.32,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -402,7 +402,7 @@
    "name": "Fair Isaac",
    "date": "2026-12-23",
    "done": false,
-   "price": 625.44,
+   "price": 623.92,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
