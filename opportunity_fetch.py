@@ -13,6 +13,7 @@
 import bisect, html, json, os, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from urllib.request import Request, urlopen
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +34,7 @@ REV = ('RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues')
 OCF = 'NetCashProvidedByUsedInOperatingActivities'
 CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
 SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
-STOCK_DAYS, REVIEW_DAYS = 6, 100
+STOCK_DAYS, REVIEW_DAYS, SPLIT_DAYS = 6, 100, 7
 HORIZON = {'stock': 365, 'rejected': 365, 'sector': 91}   # 每条记录跟踪多久
 REARM = 20   # 机会分从提醒档回落 20 分以上才重新计数，避免在线附近反复发
 PAGE = 'https://easton1128.github.io/stock-analyze/'
@@ -122,7 +123,42 @@ def close_prices(old):
     url = 'https://query1.finance.yahoo.com/v8/finance/spark?symbols=%s&range=5d&interval=1d'
     with ThreadPoolExecutor(6) as ex:
         parts = list(ex.map(lambda g: json.loads(get(url % ','.join(g))), groups))
-    return latest_closes({k: v for p in parts for k, v in p.items()}, len(codes))
+    raw = {k: v for p in parts for k, v in p.items()}
+    new = latest_closes(raw, len(codes))
+    scanned = old.get('splitsAt') or ''
+    full = not scanned or (date.fromisoformat(new['date']) - date.fromisoformat(scanned)).days >= SPLIT_DAYS
+    todo = list(new['px']) if full else split_suspects(raw, new['px'], old)
+    with ThreadPoolExecutor(8) as ex:
+        found = dict(zip(todo, ex.map(split_events, todo)))
+    new['splitsAt'] = new['date'] if full else scanned
+    new['splits'] = {k: v for k, v in sorted({**(old.get('splits') or {}), **found}.items()) if v}
+    return new
+
+
+def split_suspects(raw, px, old):
+    """每周全量查一次拆股；平时只查新代码、单日跳动大的、历史价被改过的，少发请求。"""
+    out = []
+    for code in px:
+        day = {datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'): c for t, c in zip(raw[code]['timestamp'], raw[code]['close']) if c}
+        c, was, base = list(day.values()), (old.get('px') or {}).get(code), day.get(old.get('date'))
+        if not was or (base and abs(was / base - 1) > .1) or any(abs(b / a - 1) > .15 for a, b in zip(c, c[1:])):
+            out.append(code)
+    return out
+
+
+def split_events(code):
+    r = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=2y&interval=1mo&events=split' % code))['chart']['result'][0]
+    return parse_splits((r.get('events') or {}).get('splits') or {})
+
+
+def parse_splits(events):
+    """→ [日期, 倍数, 是否改变股数]。Yahoo 把分拆子公司也记成 1241:1000 这样的“拆股”，那种只影响价格。"""
+    out = []
+    for v in sorted(events.values(), key=lambda v: v['date']):
+        f = Fraction(v['numerator'] / v['denominator']).limit_denominator(100000)
+        real = max(f.numerator, f.denominator) <= 100 and not .85 < f < 1.2
+        out.append([datetime.fromtimestamp(v['date'], timezone.utc).strftime('%Y-%m-%d'), round(float(f), 6), int(real)])
+    return out
 
 
 def latest_closes(raw, expected):
@@ -148,7 +184,7 @@ def refresh_prices():
     # 两年的 SPY 收盘价，给“卖出后回看”算同期大盘
     new['spy'] = {datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'): round(c, 2) for t, c, _ in daily('SPY', '2y')}
     with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
-        json.dump(new, f, ensure_ascii=False, indent=0)
+        f.write(json.dumps(new, ensure_ascii=False).replace('}, "', '},\n"') + '\n')
     os.replace(PRICES + '.tmp', PRICES)
 
 

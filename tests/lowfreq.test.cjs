@@ -218,9 +218,19 @@ test('到了止损价：月检和首页都标出，自动价优先，点看过�
 });
 test('卖出后回看：同一天同一只合并，和同期 SPY 比，算不了的写明原因', async () => {
   const c = (code, d, price, o) => pos(Object.assign({ code, status: 'closed', closeDate: day(d), openDate: day(d - 3), closePrice: price }, o));
-  const list = [c('AAA', -40, 100, { shares: 1 }), c('AAA', -40, 110, { shares: 3 }), c('BBB', -40, 50, { openDate: day(-300) }), c('NOPE', -20, 10), c('SPLT', -20, 1000), c('AAA', 0, 100), c('OLD', -400, 10), c('600000', -20, 10, { market: 'A', currency: 'CNY' })];
-  const p = open(list, rules(), null, prices({ AAA: 129, BBB: 45, SPLT: 100, OLD: 20 }, { spy: { [day(-42)]: 500, [today]: 550 } })); await tick(); p.tab('lowfreq'); const t = p.t('lfSold');
-  assert.match(t, /卖出后平均涨跌\+5\.0%/); assert.match(t, /同期标普 500\+10\.0%/); assert.match(t, /2 笔里，1 笔卖出后跑赢标普（拿着更好），1 笔没跑赢/); assert.match(t, /不满 90 天就卖的 1 笔：之后平均 \+20\.0%/);
-  assert.match(t, /1 笔没有自动价格，1 笔刚卖.*1 笔价格变化太大/); assert.doesNotMatch(t, /OLD|600000/); assert.deepEqual(p.errors, []);
+  const list = [c('AAA', -40, 100, { shares: 1 }), c('AAA', -40, 110, { shares: 3 }), c('BBB', -40, 50, { openDate: day(-300) }), c('NOPE', -20, 10), c('SPLT', -20, 210), c('AAA', 0, 100), c('OLD', -400, 10), c('600000', -20, 10, { market: 'A', currency: 'CNY' })];
+  const p = open(list, rules(), null, prices({ AAA: 129, BBB: 45, SPLT: 100, OLD: 20 }, { spy: { [day(-42)]: 500, [day(-21)]: 500, [today]: 550 }, splits: { SPLT: [[day(-10), 2, 1]], BBB: [[day(-60), 2, 1]] } })); await tick(); p.tab('lowfreq'); const t = p.t('lfSold');
+  assert.match(t, /SPLT.*卖出后 -4\.8%/, '卖出后 1 拆 2，按换算后的价格比'); assert.match(t, /卖出后平均涨跌\+1\.7%/); assert.match(t, /同期标普 500\+10\.0%/); assert.match(t, /3 笔里，1 笔卖出后跑赢标普（拿着更好），2 笔没跑赢/); assert.match(t, /不满 90 天就卖的 2 笔：之后平均 \+7\.6%/);
+  assert.match(t, /1 笔没有自动价格，1 笔刚卖/); assert.doesNotMatch(t, /OLD|600000/); assert.deepEqual(p.errors, []);
   const n = open([], rules()); n.tab('lowfreq'); assert.match(n.t('lfSold'), /没有美元卖出记录/); const o = open(list, rules()); o.tab('lowfreq'); assert.match(o.t('lfSold'), /收盘价还没读到/);
+});
+test('买入后拆过股：先提示，处理前不填价不判止损，调整后股数和成本换算', async () => {
+  const mk = o => pos(Object.assign({ code: 'AAA', shares: 10, entry: 100, stop: 90, target: 150, currentPrice: 110, priceUpdatedAt: '2020-01-01T00:00:00.000Z', openDate: day(-30) }, o));
+  const px = prices({ AAA: 55, SPN: 80 }, { splits: { AAA: [[day(-40), 3, 1], [day(-10), 2, 1]], SPN: [[day(-10), 1.241, 0]] } });
+  const p = open([mk({ id: 'a' }), mk({ id: 'b' }), mk({ id: 'c', openDate: day(-5) }), mk({ id: 'd', code: 'SPN' })], rules(), null, px); await tick(); p.tab('lowfreq');
+  assert.match(p.t('lfSplitRows'), /1 股拆成 2 股：10 股 × \$100\.00 → 20 股 × \$50\.00/); assert.equal(p.d.querySelectorAll('[data-split][data-do]').length, 2, '拆股之后买的、分拆子公司的不用调');
+  assert.doesNotMatch(p.t('lfStopRows'), /10 股.*10 股.*10 股/); p.tab('portfolio'); assert.match(read(p, 'AAA 50 50'), /先到“月检”里调整/);
+  p.tab('lowfreq'); p.d.querySelector('[data-split="a"][data-do]').click(); p.d.querySelector('[data-split="b"]:not([data-do])').click();
+  const s = stored(p); assert.deepEqual([s[0].shares, s[0].entry, s[0].stop, s[0].target, s[0].currentPrice], [20, 50, 45, 75, 55]); assert.deepEqual([s[1].shares, s[1].entry], [10, 100]);
+  assert.equal(p.d.getElementById('lfSplitCard').style.display, 'none'); assert.equal(p.d.querySelector('[data-lfprice="AAA"]').value, '55'); assert.deepEqual(p.errors, []);
 });

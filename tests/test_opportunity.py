@@ -121,6 +121,17 @@ class Alerts(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             o.latest_closes(raw, 3)
 
+    def test_splits(self):
+        day = 1798036200
+        ev = lambda *a: {str(i): {'date': day + i * 86400, 'numerator': n, 'denominator': d} for i, (n, d) in enumerate(a)}
+        self.assertEqual([x[1:] for x in o.parse_splits(ev((2, 1), (1, 20), (3, 2), (1241, 1000), (101, 100)))],
+                         [[2.0, 1], [.05, 1], [1.5, 1], [1.241, 0], [1.01, 0]])   # 后两个是分拆、送股，不改股数
+        t = [day - 86400, day]
+        raw = {'OK': {'timestamp': t, 'close': [100, 101]}, 'JUMP': {'timestamp': t, 'close': [100, 50]},
+               'FIXED': {'timestamp': t, 'close': [50, 51]}, 'NEW': {'timestamp': t, 'close': [9, 9]}}
+        old = {'date': '2026-12-22', 'px': {'OK': 100, 'JUMP': 100, 'FIXED': 100}}
+        self.assertEqual(o.split_suspects(raw, dict.fromkeys(raw, 1), old), ['JUMP', 'FIXED', 'NEW'])
+
 
 if __name__ == '__main__':
     unittest.main()

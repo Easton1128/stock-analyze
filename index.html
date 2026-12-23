@@ -1672,6 +1672,12 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     </div>
   </div>
 
+  <div class="card" id="lfSplitCard" style="display:none;">
+    <div class="card-title">买入后拆过股</div>
+    <div id="lfSplitRows"></div>
+    <div class="helper" style="margin-top:8px;">处理之前，这几条不自动填价，也不判断止损。</div>
+  </div>
+
   <div class="card" id="lfStopCard" style="display:none;">
     <div class="card-title">到了止损价 <span class="tag">全部持仓</span></div>
     <div id="lfStopRows"></div>
@@ -5165,8 +5171,19 @@ setTimeout(function(){
     var v = Number(pxData.px[String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-')]);
     return v>0 ? v : null;
   }
+  // date 之后发生的拆股合计倍数；shares=true 只算会改变股数的（分拆子公司只影响价格）
+  function splitAfter(p, date, shares){
+    var a = (pxData && pxData.splits || {})[String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-')] || [], f = 1, last = '';
+    a.forEach(function(x){ if(x[0]>date && x[0]<=pxData.date && x[1]>0 && (!shares || x[2])){ f *= x[1]; last = x[0]; } });
+    return last ? { f:f, date:last } : null;
+  }
+  // 买入之后拆过股、还没调整股数和成本的持仓。没处理前不填价、不判断止损
+  function splitPending(p){
+    var od = lfDate(p.openDate), done = lfDate(p.splitAt);
+    return p.status==='open' && lfIsUsd(p) && od ? splitAfter(p, done>od ? done : od, true) : null;
+  }
   function autoPrice(p){
-    var v = pxOf(p);
+    var v = splitPending(p) ? null : pxOf(p);
     return v && !(hasCurrentPrice(p) && p.priceUpdatedAt && String(p.priceUpdatedAt)>=new Date(pxData.generated_at).toISOString()) ? v : null;
   }
   function loadPrices(){
@@ -5240,7 +5257,7 @@ setTimeout(function(){
     state.positions.forEach(function(p){
       if(p.status!=='open') return;
       var price = autoPrice(p) || (hasCurrentPrice(p) ? Number(p.currentPrice) : null), stop = Number(p.stop);
-      if(!price || !(stop>0)){ out.skip++; return; }
+      if(!price || !(stop>0) || splitPending(p)){ out.skip++; return; }
       if(price>stop){ out.ok++; return; }
       var ack = lfDate(p.stopAck);
       if(!ack || lfDays(ack, today)>=lf.interval) out.hits.push({ p:p, price:price, stop:stop, age:autoPrice(p) ? 0 : daysSince(p.priceUpdatedAt) });
@@ -5254,8 +5271,31 @@ setTimeout(function(){
       return '<div class="opp-row" style="display:flex; align-items:center; gap:10px;"><div style="flex:1; min-width:0;"><b>'+reEscape(x.p.code)+'</b><div class="helper" style="margin-top:0;">现 '+c+fmt(x.price,2)+' · 止损 '+c+fmt(x.stop,2)+' · '+hiShares(x.p.shares)+' 股'
         +(x.age===null ? ' · 价格日期不明' : (x.age>=7 ? ' · 这是 '+Math.floor(x.age)+' 天前的价格' : ''))+'</div></div><button class="btn secondary" data-stopack="'+reEscape(x.p.id)+'" style="width:auto; margin:0; padding:9px 12px; flex:none;">看过了</button></div>';
     }).join('');
-    document.getElementById('lfStopNote').textContent = s.ok+s.skip+s.hits.length ? '止损检查：'+s.ok+' 条没到'+(s.hits.length?'，'+s.hits.length+' 条已到':'')+(s.skip?'，'+s.skip+' 条没设止损或没现价':'')+'。' : '';
+    document.getElementById('lfStopNote').textContent = s.ok+s.skip+s.hits.length ? '止损检查：'+s.ok+' 条没到'+(s.hits.length?'，'+s.hits.length+' 条已到':'')+(s.skip?'，'+s.skip+' 条没设止损、没现价或待调整':'')+'。' : '';
   }
+  function renderLfSplits(){
+    var a = state.positions.filter(splitPending);
+    document.getElementById('lfSplitCard').style.display = a.length ? 'block' : 'none';
+    document.getElementById('lfSplitRows').innerHTML = a.map(function(p){
+      var s = splitPending(p), id = reEscape(p.id);
+      return '<div class="opp-row"><b>'+reEscape(p.code)+'</b><div class="helper" style="margin-top:0;">'+s.date+' '+(s.f>1?'1 股拆成 '+hiShares(s.f)+' 股':hiShares(1/s.f)+' 股合成 1 股')+'：'
+        +hiShares(p.shares)+' 股 × $'+fmt(p.entry,2)+' → '+hiShares(p.shares*s.f)+' 股 × $'+fmt(p.entry/s.f,2)+'</div>'
+        +'<div class="btn-row" style="margin-top:6px;"><button class="btn" data-split="'+id+'" data-do="1">按这个调整</button><button class="btn secondary" data-split="'+id+'">我已改过</button></div></div>';
+    }).join('');
+  }
+  document.getElementById('lfSplitRows').addEventListener('click', function(e){
+    var d = e.target.dataset || {}; if(!d.split) return;
+    state.positions.forEach(function(p){
+      var s = String(p.id)===d.split && splitPending(p); if(!s) return;
+      if(d.do){
+        p.shares = Number((p.shares*s.f).toFixed(6));
+        ['entry','expectedEntry','stop','target'].forEach(function(k){ if(p[k]) p[k] = p[k]/s.f; });
+        if(hasCurrentPrice(p) && String(p.priceUpdatedAt||'').slice(0,10)<s.date) p.currentPrice = p.currentPrice/s.f;
+      }
+      p.splitAt = s.date;
+    });
+    savePositions(); fullRefreshUI(); toast(d.do ? '股数、成本和止损已按拆股调整' : '好，不再提示');
+  });
   document.getElementById('lfStopRows').addEventListener('click', function(e){
     var id = e.target.dataset && e.target.dataset.stopack; if(!id) return;
     state.positions.forEach(function(p){ if(String(p.id)===id) p.stopAck = lfToday(); });
@@ -5269,7 +5309,7 @@ setTimeout(function(){
     return null;
   }
   function lfSold(today){
-    var map = {}, out = { rows:[], noPrice:0, odd:0, fresh:0, all:0 }, from = lfAddDays(today, -365);
+    var map = {}, out = { rows:[], noPrice:0, fresh:0, all:0 }, from = lfAddDays(today, -365);
     state.positions.forEach(function(p){
       var cd = lfDate(p.closeDate), close = Number(p.closePrice), n = Number(p.shares);
       if(p.status!=='closed' || !lfIsUsd(p) || !cd || cd<from || !(close>0) || !(n>0)) return;
@@ -5280,7 +5320,7 @@ setTimeout(function(){
       var x = map[k], v = pxOf(x.p); out.all++;
       if(!v){ out.noPrice++; return; }
       if(x.date>=pxData.date){ out.fresh++; return; }
-      var r = v/(x.cost/x.n); if(r>2.5 || r<0.4){ out.odd++; return; } // 多半拆过股，价格不可比
+      var sp = splitAfter(x.p, x.date), r = v*(sp ? sp.f : 1)/(x.cost/x.n); // 卖出后拆过股的，换算回同一口径
       var a = spyAt(x.date), b = spyAt(pxData.date);
       out.rows.push({ code:x.code, date:x.date, held:x.held, ret:(r-1)*100, sp:a&&b ? (b/a-1)*100 : null });
     });
@@ -5291,7 +5331,7 @@ setTimeout(function(){
     var s = lfSold(lfToday()), el = document.getElementById('lfSold');
     function avg(a, k){ return a.reduce(function(t,x){ return t+x[k]; },0)/a.length; }
     if(!s.all){ el.innerHTML = '<div class="helper">近 12 个月没有美元卖出记录。</div>'; return; }
-    var rest = [s.noPrice?s.noPrice+' 笔没有自动价格':'', s.fresh?s.fresh+' 笔刚卖，还没有新收盘价':'', s.odd?s.odd+' 笔价格变化太大，可能拆过股':''].filter(Boolean).join('，');
+    var rest = [s.noPrice?s.noPrice+' 笔没有自动价格':'', s.fresh?s.fresh+' 笔刚卖，还没有新收盘价':''].filter(Boolean).join('，');
     if(!s.rows.length){ el.innerHTML = '<div class="helper">'+(pxData ? '共 '+s.all+' 笔，暂时都算不了：'+rest+'。' : '收盘价还没读到，联网后重开。')+'</div>'; return; }
     var cmp = s.rows.filter(function(x){ return x.sp!==null; }), better = cmp.filter(function(x){ return x.ret>x.sp; }).length;
     var quick = cmp.filter(function(x){ return x.held!==null && x.held<lf.minHold; });
@@ -5307,7 +5347,7 @@ setTimeout(function(){
   function renderLowFreq(){
     var r = lfCompute(lfToday());
     var stops = lfStops(lfToday()); r.stops = stops.hits.length;
-    lfHome(r); renderLfCompare(); renderLfStops(stops); renderLfSold();
+    lfHome(r); renderLfCompare(); renderLfSplits(); renderLfStops(stops); renderLfSold();
     var banner = document.getElementById('lfCalcBanner');
     banner.innerHTML = !lf.saved ? '' : (r.overLimit
       ? lfAlert('danger','本月美元成交已 '+r.monthTrades+' 笔，达到你定的上限 '+lf.maxTrades+' 笔。按规则，下一笔留到下个月。')
@@ -5334,7 +5374,7 @@ setTimeout(function(){
       var p = state.positions.filter(function(q){ return q.status==='open' && lfIsUsd(q) && String(q.code||'').toUpperCase()===x.code; })[0];
       var age = daysSince(p.priceUpdatedAt), auto = autoPrice(p); if(auto) filled++;
       return '<div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft);">'
-        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(auto?'已填 '+pxData.date.slice(5)+' 收盘价，未保存':age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
+        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(auto?'已填 '+pxData.date.slice(5)+' 收盘价，未保存':splitPending(p)?'拆过股，先在上面调整':age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
         +'<input type="number" step="0.01" min="0" inputmode="decimal" data-lfprice="'+reEscape(x.code)+'" value="'+(auto||(hasCurrentPrice(p)?Number(p.currentPrice):(Number(p.entry)||'')))+'" aria-label="'+reEscape(x.code)+' 现价" style="width:110px; text-align:right; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:8px 10px; border-radius:9px;"></div>';
     }).join('') : '<div class="helper">没有美元持仓。买入后在“计算器”里记一笔即可。</div>';
     document.getElementById('lfPriceNote').textContent = filled ? '已自动填好 '+filled+' / '+held.length+' 只的收盘价'+(filled<held.length?'，其余请核对':'')+'。填好现金，点保存。' : '';
@@ -5507,6 +5547,7 @@ setTimeout(function(){
       var lots = hiLots(x.key), have = hiSum(lots), d = x.qty-have, row = { key:x.key, m:x.m, code:x.code, have:have, qty:x.qty, price:x.price, on:true };
       if(x.m==='A' && !lots.length && state.positions.some(function(p){ return p.status==='open' && p.currency==='KRW' && String(p.code)===x.code; })){ parsed.bad.push(x.code+'（和你的韩股代码相同，请在计算器里手动记）'); return; }
       seen[x.key] = 1; markets[x.m] = 1;
+      if(lots.some(splitPending)){ parsed.bad.push(x.code+'（拆过股，先到“月检”里调整）'); return; }
       if(Math.abs(d)<1e-6){ if(!have) return; row.kind = 'same'; }
       else if(d>0){
         row.kind = 'buy'; row.n = d; row.deal = x.cost;
