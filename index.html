@@ -962,6 +962,20 @@
 <!-- ============ SCREEN 2: 持仓总览 ============ -->
 <div class="screen" id="screen-portfolio">
 
+  <div class="card" id="importCard">
+    <div class="card-title">一次更新持仓 <span class="tag">识别在本机完成</span></div>
+    <textarea id="hi_text" rows="4" aria-label="粘贴持仓" placeholder="每行一只：代码 股数 成本价 现价&#10;AAA 10 180.5 192&#10;600000 100 9.8&#10;现金 1200" style="width:100%; box-sizing:border-box; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:10px; border-radius:10px;"></textarea>
+    <div class="btn-row" style="margin-top:8px;">
+      <button class="btn" id="btnHiRead">识别</button>
+      <button class="btn secondary" id="btnHiFile">选文件</button>
+    </div>
+    <input type="file" id="hi_file" style="display:none;">
+    <button class="btn secondary" id="btnHiPrompt" style="margin-top:8px;">手机截图：复制提示词发给 AI</button>
+    <div class="helper" style="margin-top:8px;">可以直接粘贴券商网页或表格里的持仓，也可以选导出的 CSV。先列出变化，你确认后才写入。截图发给 AI 前，先裁掉姓名和账号。</div>
+    <div id="hi_preview" style="margin-top:10px;"></div>
+    <button class="btn secondary" id="btnHiUndo" style="margin-top:8px; display:none;">撤销上次更新</button>
+  </div>
+
   <div class="segmented" id="portfolioBucketSeg" style="margin-bottom:12px;">
     <button class="active" data-bucket="A">A股全貌</button>
     <button data-bucket="nonA">非A股全貌</button>
@@ -1245,7 +1259,7 @@
   <div class="card">
     <div class="card-title">美股机会分 <span class="tag">约五年一遇看 75 分</span></div>
     <div class="opp-mini"></div>
-    <div class="helper">下面的 A股 / 美股评分是短线热度，只用于原来的仓位系数，不代表机会大小。</div>
+    <div class="helper">下面的 A股 / 美股评分是短线热度，只用于原来的仓位系数，不代表机会大小。设了月检规则后，美股系数固定为 1，不受它影响。</div>
   </div>
 
   <div class="segmented" id="marketTabSeg" style="margin-bottom:12px;">
@@ -1660,12 +1674,14 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
 
   <div class="card">
     <div class="card-title">第 1 步：填现价和现金 <span class="tag">一个月一次</span></div>
+    <div class="helper" id="lfPriceNote" style="margin-bottom:4px;"></div>
     <div id="lfPriceList"></div>
     <div class="row2" style="margin-top:12px;">
       <div class="field"><label>账户现金 <span class="unit">$，不含本月新增</span></label><input type="number" id="lf_cash" min="0" step="1" inputmode="decimal" placeholder="0"></div>
       <div class="field"><label>本月新增 <span class="unit">$，取出填负数</span></label><input type="number" id="lf_contrib" step="1" inputmode="decimal" placeholder="0"></div>
     </div>
     <button class="btn" id="btnLfPrices">保存并重算</button>
+    <button class="btn secondary" data-goto="portfolio" style="margin-top:8px;">买卖过？一次更新持仓</button>
   </div>
 
   <div class="card">
@@ -2284,7 +2300,7 @@ setTimeout(function(){
     document.getElementById('r_ratio').textContent = isNaN(ratio)? '--' : fmt(ratio,2)+' : 1';
     document.getElementById('r_shares').textContent = shares + (buyMarket==='A'?' 股':' 份');
     var mult = getMarketMultiplier(bucket);
-    document.getElementById('r_shares_sub').textContent = (mult<1 ? ('已按'+(bucket==='A'?'A股':'美股')+'市场热度系数×'+mult.toFixed(2)+'收紧') : (bucket==='A'?'A股':'美股')+'市场热度系数×1.00');
+    document.getElementById('r_shares_sub').textContent = bucket!=='A' && lfOn() ? '低频模式：美股仓位系数固定为 1' : (mult<1 ? ('已按'+(bucket==='A'?'A股':'美股')+'市场热度系数×'+mult.toFixed(2)+'收紧') : (bucket==='A'?'A股':'美股')+'市场热度系数×1.00');
     document.getElementById('r_maxloss').textContent = '-'+sym+fmt(Math.abs(maxLoss),2)+(currency!=='CNY' ? '（约'+fmtMoney(-maxLossCNY)+'）':'');
     document.getElementById('r_maxprofit').textContent = sym+fmt(maxProfit,2)+(currency!=='CNY' ? '（约'+fmtMoney(maxProfit*rate)+'）':'');
     document.getElementById('r_capital').textContent = sym+fmt(capitalUsed,2)+(currency!=='CNY' ? '（约'+fmtMoney(capitalUsedCNY)+'）':'');
@@ -2478,6 +2494,17 @@ setTimeout(function(){
     } else { slipCell.style.display='none'; }
   }
 
+  // 卖出一笔持仓的全部或一部分：盈亏并入对应账户总资金；部分卖出时拆出一条平仓记录
+  function closeLot(p, qty, price, date, extra){
+    var pnl = (price-p.entry)*qty;
+    if(p.market==='A') state.settings.capitalA = (Number(state.settings.capitalA)||0) + pnl;
+    else state.settings.capitalNonA = (Number(state.settings.capitalNonA)||0) + pnl*fxRate(p.currency||'USD')/fxRate(state.settings.nonACurrency);
+    var done = Object.assign({ status:'closed', closePrice:price, closeDate:date, realizedPnl:pnl }, extra);
+    if(qty >= p.shares){ Object.assign(p, done); return pnl; }
+    state.positions.push(Object.assign({ id:genId()+Math.floor(Math.random()*1000), code:p.code, sector:p.sector, market:p.market, currency:p.currency, entry:p.entry, stop:p.stop, target:p.target, shares:qty, openDate:p.openDate }, done));
+    p.shares -= qty;
+    return pnl;
+  }
   document.getElementById('btnConfirmSell').addEventListener('click', function(){
     var pid = document.getElementById('sell_select').value;
     var p = state.positions.find(function(x){ return x.id===pid; });
@@ -2488,41 +2515,20 @@ setTimeout(function(){
     var emotion = document.getElementById('sell_emotion').value;
     if(!p || !price || !qty){ toast('请填写完整信息'); return; }
     qty = Math.min(qty, p.shares);
-    var pnl = (price-p.entry)*qty;
-    // 总资金实时联动已实现盈亏：卖出即刻并入对应账户总资金，无需手动改设置
-    if(p.market==='A'){
-      state.settings.capitalA = (Number(state.settings.capitalA)||0) + pnl;
-    } else {
-      var pnlCNY = pnl * fxRate(p.currency||'USD');
-      state.settings.capitalNonA = (Number(state.settings.capitalNonA)||0) + pnlCNY / fxRate(state.settings.nonACurrency);
-    }
-    saveSettings(true);
-    if(setCapitalA) setCapitalA.value = fmt(state.settings.capitalA,0);
-    if(setCapitalNonA) setCapitalNonA.value = fmt(state.settings.capitalNonA,2);
     var sellSlippagePct = expected ? (price-expected)/expected*100 : 0;
     var extra = {
       expectedExit: expected, sellSlippagePct: sellSlippagePct,
       sellTrigger: document.getElementById('ps_trigger').value,
       sellWorstCase: document.getElementById('ps_worstcase').value.trim(),
       sellRevengeUrge: document.getElementById('ps_revenge').value,
-      preSellConfirmed: document.getElementById('ps_confirm').checked
+      preSellConfirmed: document.getElementById('ps_confirm').checked,
+      planTag: planTag, emotion: emotion?Number(emotion):undefined
     };
     var closeDateVal = document.getElementById('sell_closeDate').value || new Date().toISOString().slice(0,10);
-    if(qty >= p.shares){
-      p.status='closed'; p.closePrice=price; p.closeDate=closeDateVal;
-      p.realizedPnl=pnl; p.planTag=planTag; p.emotion=emotion?Number(emotion):undefined;
-      Object.assign(p, extra);
-    } else {
-      // split: reduce shares, add a closed record for the sold portion
-      var rec = Object.assign({
-        id: genId(), code:p.code, sector:p.sector, market:p.market, currency:p.currency, entry:p.entry, stop:p.stop, target:p.target,
-        shares: qty, status:'closed', openDate:p.openDate, closePrice:price,
-        closeDate:closeDateVal, realizedPnl: pnl,
-        planTag: planTag, emotion: emotion?Number(emotion):undefined
-      }, extra);
-      state.positions.push(rec);
-      p.shares -= qty;
-    }
+    var pnl = closeLot(p, qty, price, closeDateVal, extra);
+    saveSettings(true);
+    if(setCapitalA) setCapitalA.value = fmt(state.settings.capitalA,0);
+    if(setCapitalNonA) setCapitalNonA.value = fmt(state.settings.capitalNonA,2);
     savePositions();
     toast('已记录卖出，总资金已自动'+(pnl>=0?'+':'')+fmt(pnl,0)+'　'+(Math.abs(sellSlippagePct)>=2?'（存在'+fmt(sellSlippagePct,1)+'%卖出滑点）':''));
     document.getElementById('sell_price').value='';
@@ -3047,6 +3053,7 @@ setTimeout(function(){
   }
   function getMarketMultiplier(bucket){
     if(bucket==='nonA' || bucket==='US'){
+      if(lfOn()) return 1; // 低频模式：不让每日热度改美股买入股数
       var scoreUS = lastComputedHeatUS ? lastComputedHeatUS.score : (Number(state.settings.marketScoreUS)||50);
       return heatTier(computeFeelsLike('nonA', scoreUS).feels).mult;
     }
@@ -3383,7 +3390,7 @@ setTimeout(function(){
         if(fill){ fill.style.width=(v/max*100)+'%'; }
       });
     }
-    document.getElementById('multiplierNumUS').textContent = '×'+heatTier(feelUS.feels).mult.toFixed(2);
+    document.getElementById('multiplierNumUS').textContent = lfOn() ? '×1.00 固定' : '×'+heatTier(feelUS.feels).mult.toFixed(2);
 
     // [第2步：美股主线板块] 跟A股同款展示逻辑：mainlineStage/mainlineDays/mainlineStartDate
     // 是自动抓取路径专属字段，手工录入没有这几个字段时直接隐藏整个box，不报错。
@@ -3547,7 +3554,7 @@ setTimeout(function(){
     if(histRef && histRef.length){
       var h = histRef[histRef.length-1];
       var tier = heatTier(h.score);
-      brief.innerHTML = h.date+' '+(portfolioBucket==='nonA'?'美股':'A股')+'大盘热度 <b style="color:'+tier.color+';">'+h.score+'分('+tier.label+')</b>'+(h.mainline?(' · 主线 '+h.mainline):'')+' · 仓位系数×'+tier.mult.toFixed(2);
+      brief.innerHTML = h.date+' '+(portfolioBucket==='nonA'?'美股':'A股')+'大盘热度 <b style="color:'+tier.color+';">'+h.score+'分('+tier.label+')</b>'+(h.mainline?(' · 主线 '+h.mainline):'')+' · 仓位系数×'+(portfolioBucket==='nonA' && lfOn() ? '1.00（低频固定）' : tier.mult.toFixed(2));
     } else {
       brief.textContent = '尚未录入'+(portfolioBucket==='nonA'?'美股':'A股')+'大盘数据，去"大盘"页录入后这里会显示热度概览';
     }
@@ -3650,7 +3657,8 @@ setTimeout(function(){
       var age = daysSince(p.priceUpdatedAt);
       var ageLabel = age===null ? '从未更新' : (age<1 ? '今天已更新' : ('更新于'+Math.floor(age)+'天前'));
       var ageColor = (age===null || age>=3) ? 'var(--warn)' : 'var(--text-3)';
-      var val = hasCurrentPrice(p) ? p.currentPrice : p.entry;
+      var auto = autoPrice(p), val = auto || (hasCurrentPrice(p) ? p.currentPrice : p.entry);
+      if(auto) ageLabel = '已填 '+pxData.date.slice(5)+' 收盘价，未保存';
       return '<div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft);" data-priceposwrap="'+p.id+'">'
         + '<div style="flex:1; min-width:0;"><div style="font-family:var(--font-display); font-weight:700; font-size:14px;">'+p.code+'</div>'
         + '<div style="font-size:10.5px; color:'+ageColor+';">'+ageLabel+' · 成本'+currency+fmt(p.entry,2)+'</div></div>'
@@ -4043,7 +4051,7 @@ setTimeout(function(){
         if(st==='closed'){
           lines.push('['+mkLabel+']'+p.code+' 成本'+p.entry+' 平仓'+p.closePrice+' '+p.shares+'股 盈亏'+fmt(p.realizedPnl!==undefined?p.realizedPnl:(p.closePrice-p.entry)*p.shares,0));
         } else {
-          lines.push('['+mkLabel+']'+p.code+(p.sector?(' ['+p.sector+']'):'')+' 入场'+p.entry+' 止损'+p.stop+' 止盈'+p.target+' '+p.shares+'股');
+          lines.push('['+mkLabel+']'+p.code+(p.sector?(' ['+p.sector+']'):'')+' 入场'+p.entry+' 止损'+(p.stop||'--')+' 止盈'+(p.target||'--')+' '+p.shares+'股');
         }
       });
       lines.push('');
@@ -5129,6 +5137,17 @@ setTimeout(function(){
   function lfToday(){ var d = new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
   function lfDays(a, b){ return Math.round((Date.parse(b+'T00:00:00Z') - Date.parse(a+'T00:00:00Z'))/86400000); }
   function lfAddDays(a, n){ return new Date(Date.parse(a+'T00:00:00Z')+n*86400000).toISOString().slice(0,10); }
+  // data/prices.json：每个交易日收盘后的通用价目表。只预填到输入框，按保存才写入；比它更晚的手动价不覆盖
+  var pxData = null;
+  function autoPrice(p){
+    if(!pxData || !lfIsUsd(p) || !lfDate(pxData.date) || lfDays(pxData.date, lfToday())>7) return null;
+    var v = Number(pxData.px[String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-')]);
+    return v>0 && !(hasCurrentPrice(p) && p.priceUpdatedAt && String(p.priceUpdatedAt)>=new Date(pxData.generated_at).toISOString()) ? v : null;
+  }
+  function loadPrices(){
+    fetch('data/prices.json?v='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+      .then(function(d){ if(d && d.px && isFinite(Date.parse(d.generated_at))){ pxData = d; renderLowFreq(); safely(renderPriceUpdatePanel); } }).catch(function(e){ console.error('收盘价', e); });
+  }
   function lfIsUsd(p){ return p.market==='nonA' && (p.currency||'USD')==='USD'; }
   function lfParseTargets(text){
     var out = [], seen = {}, sum = 0;
@@ -5163,11 +5182,12 @@ setTimeout(function(){
     });
     var spend = Math.min(Math.max(0, cash - (100-targetSum)/100*total), shortSum);
     rows.forEach(function(x){ x.add = shortSum>0 ? spend*x.shortfall/shortSum : 0; });
+    var counted = {}; // 同一天买（或卖）同一只算一笔，拆成几条记录也不重复数
     var month = today.slice(0,7), yearAgo = lfAddDays(today, -365), monthTrades = 0, yearTrades = 0, holds = [], wins = [], losses = [];
     state.positions.forEach(function(p){
       if(!lfIsUsd(p) || (p.status!=='open' && p.status!=='closed')) return;
       var od = lfDate(p.openDate), cd = p.status==='closed' ? lfDate(p.closeDate) : '';
-      [od, cd].forEach(function(d){ if(!d || d>today) return; if(d.slice(0,7)===month) monthTrades++; if(d>=yearAgo) yearTrades++; });
+      [od, cd].forEach(function(d, i){ if(!d || d>today) return; var k = i+d+String(p.code||'').toUpperCase(); if(counted[k]) return; counted[k] = 1; if(d.slice(0,7)===month) monthTrades++; if(d>=yearAgo) yearTrades++; });
       if(cd && cd>=yearAgo && od){ holds.push(Math.max(0, lfDays(od, cd))); }
       if(cd && cd>=yearAgo && Number(p.entry)>0 && Number(p.closePrice)>0){ var r = (p.closePrice/p.entry-1)*100; (r>0?wins:losses).push(r); }
     });
@@ -5205,14 +5225,15 @@ setTimeout(function(){
     setText('lf_medianHold', r.medianHold===null ? '--' : fmt(r.medianHold,0)+' 天');
     setText('lf_shortCount', r.closedCount ? r.shortCount+' / '+r.closedCount : '--');
     setText('lf_avgWinLoss', (r.avgWin===null?'--':'+'+fmt(r.avgWin,1)+'%')+' / '+(r.avgLoss===null?'--':fmt(r.avgLoss,1)+'%'));
-    var held = r.rows.filter(function(x){ return x.lots>0; });
+    var held = r.rows.filter(function(x){ return x.lots>0; }), filled = 0;
     document.getElementById('lfPriceList').innerHTML = held.length ? held.map(function(x){
       var p = state.positions.filter(function(q){ return q.status==='open' && lfIsUsd(q) && String(q.code||'').toUpperCase()===x.code; })[0];
-      var age = daysSince(p.priceUpdatedAt);
+      var age = daysSince(p.priceUpdatedAt), auto = autoPrice(p); if(auto) filled++;
       return '<div style="display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border-soft);">'
-        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
-        +'<input type="number" step="0.01" min="0" inputmode="decimal" data-lfprice="'+reEscape(x.code)+'" value="'+(hasCurrentPrice(p)?Number(p.currentPrice):(Number(p.entry)||''))+'" aria-label="'+reEscape(x.code)+' 现价" style="width:110px; text-align:right; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:8px 10px; border-radius:9px;"></div>';
+        +'<div style="flex:1; min-width:0;"><b>'+reEscape(x.code)+'</b><div class="helper" style="margin-top:0;">'+(auto?'已填 '+pxData.date.slice(5)+' 收盘价，未保存':age===null?'从未更新，按成本价算':(age<1?'今天已更新':Math.floor(age)+' 天前更新'))+'</div></div>'
+        +'<input type="number" step="0.01" min="0" inputmode="decimal" data-lfprice="'+reEscape(x.code)+'" value="'+(auto||(hasCurrentPrice(p)?Number(p.currentPrice):(Number(p.entry)||'')))+'" aria-label="'+reEscape(x.code)+' 现价" style="width:110px; text-align:right; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:8px 10px; border-radius:9px;"></div>';
     }).join('') : '<div class="helper">没有美元持仓。买入后在“计算器”里记一笔即可。</div>';
+    document.getElementById('lfPriceNote').textContent = filled ? '已自动填好 '+filled+' / '+held.length+' 只的收盘价'+(filled<held.length?'，其余请核对':'')+'。填好现金，点保存。' : '';
     var body = r.rows.map(function(x){
       var tag = x.lots && !x.target && lf.targets.length ? '计划外' : (x.out ? (x.drift>0?'偏高':'偏低') : (lf.targets.length?'区间内':'未设目标'));
       var color = tag==='区间内' ? 'var(--success)' : (tag==='未设目标' ? 'var(--text-3)' : 'var(--warn)');
@@ -5250,6 +5271,7 @@ setTimeout(function(){
   }
   function lfHome(r){
     document.body.classList.toggle('lf-on', lfOn());
+    if(lfOn()) setText('multiplierNumUS', '×1.00 固定');
     document.getElementById('lfHomeText').innerHTML = !lfOn() ? '' : (r.overLimit
       ? lfAlert('danger','本月已到上限：成交 '+r.monthTrades+' / '+lf.maxTrades+' 笔，下一笔留到下个月。')+(r.due?lfAlert('warn','该月检了，只看不动。'):'')
       : (r.due ? lfAlert('warn','该月检了：填现价，看偏离，点完成。') : lfAlert('ok','今天不用操作。下次月检 '+r.nextReview+'。')));
@@ -5261,7 +5283,7 @@ setTimeout(function(){
     lf = lfClean(Object.assign({}, lf, { targets:targets, band:lfVal('lf_band'), maxTrades:lfVal('lf_maxTrades'), minHold:lfVal('lf_minHold'), interval:lfVal('lf_interval'), saved:true }));
     lfStore(); renderLowFreq(); safely(renderRiskEngine); toast('规则已保存');
   });
-  document.getElementById('btnLfPrices').addEventListener('click', function(){
+  function lfSaveInputs(){
     var ts = nowIso(), changed = false;
     document.querySelectorAll('[data-lfprice]').forEach(function(el){
       var v = Number(el.value); if(!(v>0)) return;
@@ -5271,10 +5293,11 @@ setTimeout(function(){
     });
     lf = lfClean(Object.assign({}, lf, { cash:lfVal('lf_cash'), contrib:lfVal('lf_contrib') }));
     lfStore(); if(changed) savePositions();
-    renderLowFreq(); toast('已保存并重算');
-  });
+  }
+  document.getElementById('btnLfPrices').addEventListener('click', function(){ lfSaveInputs(); renderLowFreq(); toast('已保存并重算'); });
   document.getElementById('btnLfDone').addEventListener('click', function(){
     if(!lf.saved){ toast('先保存规则'); return; }
+    lfSaveInputs(); // 框里预填的现价和刚改的现金都算进这次月检
     if(lf.cash+lf.contrib<0){ toast('取出的钱比账户现金多，请先核对'); return; }
     var today = lfToday(), total = lfCompute(today).total, m = oppData && oppData.market;
     var old = lf.history.filter(function(h){ return h.date===today; })[0];
@@ -5295,6 +5318,191 @@ setTimeout(function(){
   document.getElementById('btnLfCopy').addEventListener('click', function(){
     var text = lfSummary();
     if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ toast('摘要已复制'); }).catch(function(){ toast('复制失败，请检查剪贴板权限'); });
+    else toast('当前浏览器不支持复制');
+  });
+
+  // ==================== 一次更新持仓：粘贴或选文件，全部在本机识别 ====================
+  var HI_COLS = {
+    code:['证券代码','股票代码','代码','symbol','ticker','code','symbolcusip'],
+    qty:['股票余额','证券数量','持仓数量','持有数量','持股数量','当前持仓','实际数量','当前拥股','拥股数量','股份余额','证券余额','持仓','数量','quantity','qty','shares','position'],
+    cost:['成本价','参考成本价','持仓成本价','成本价格','摊薄成本','摊薄成本价','平均成本','平均成本价','成本均价','买入均价','持仓成本','averagecost','avgcost','averagecostbasis','averageprice','avgprice','costprice','costbasisprice','costshare','costpershare'],
+    total:['成本总额','总成本','成本基础','costbasis','costbasistotal','totalcost'],
+    price:['市价','现价','最新价','最新价格','当前价','参考市价','收盘价','收盘价格','lastprice','last','price','closeprice','markprice','marketprice'],
+    cur:['币种','货币','currency']
+  };
+  var HI_PROMPT = '把截图里的股票持仓整理成纯文本，每行一只，格式：代码 股数 成本价 现价，用空格分开。A 股写 6 位数字代码，美股写字母代码。只有名称没有代码的，查出代码并在回答最后提醒我核对。看不清的数字写“看不清”，不要猜。不要表头、不要解释。';
+  var hiPlan = null;
+  function hiNum(v){
+    v = String(v===undefined||v===null?'':v).trim().replace(/^="?(.*?)"?$/,'$1').replace(/^\((.*)\)$/,'-$1').replace(/[,，\s$¥￥]|US\$|股$|份$/g,'');
+    return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(v) ? Number(v) : NaN;
+  }
+  // 返回 { m:'A'|'US', code }；认不出返回 null
+  function hiCode(v){
+    v = String(v||'').trim().toUpperCase().replace(/^="?(.*?)"?$/,'$1').replace(/^'/,'');
+    var a = v.match(/^(?:SH|SZ|BJ)?\.?(\d{6})(?:\.(?:SH|SZ|SS|BJ|XSHG|XSHE))?$/); if(a) return { m:'A', code:a[1] };
+    var u = v.match(/^(?:US\.)?([A-Z]{1,5})(?:[.\-\/ ]([A-Z]))?(?:\.US)?$/); return u ? { m:'US', code:u[1]+(u[2]?'-'+u[2]:'') } : null;
+  }
+  function hiKey(p){ var c = hiCode(p.code); return c && ((c.m==='A' && p.market==='A') || (c.m==='US' && lfIsUsd(p))) ? c.m+c.code : ''; }
+  function hiSplit(line){
+    if(line.indexOf('\t')>=0) return line.split('\t');
+    if(/^\s*\|/.test(line)) return line.replace(/^\s*\||\|\s*$/g,'').split('|');
+    if(line.indexOf(',')<0) return line.trim().split(/\s+/);
+    var out = [], cur = '', q = false;
+    for(var i=0;i<line.length;i++){ var ch = line[i]; if(ch==='"') q = !q; else if(ch===',' && !q){ out.push(cur); cur = ''; } else cur += ch; }
+    return out.concat(cur);
+  }
+  function hiHeader(cells){
+    var names = cells.map(function(c){ return String(c).toLowerCase().replace(/[（(].*?[)）]/g,'').replace(/[\s"'=_\/.\-]/g,''); }), map = {};
+    Object.keys(HI_COLS).forEach(function(k){ HI_COLS[k].some(function(n){ var i = names.indexOf(n); if(i>=0) map[k] = i; return i>=0; }); });
+    return map.code!==undefined && map.qty!==undefined ? map : null;
+  }
+  function hiParse(text){
+    var items = {}, bad = [], cash = null, map = null;
+    var lines = String(text||'').replace(/^\ufeff/,'').split(/\r?\n/).filter(function(l){ return l.trim(); });
+    // 盈透活动报表：一个文件里有很多段，只取“持仓”段的汇总行
+    var ib = lines.filter(function(l){ return /^"?(Open Positions|未平仓头寸)"?,/.test(l); });
+    if(ib.length) lines = ib.filter(function(l){ return /,"?Header"?,/.test(l) || /,"?Summary"?,/.test(l); });
+    lines.forEach(function(line){
+      var money = line.match(/^\s*(?:美元)?(?:现金|cash)\s*[:：,\t ]\s*\$?\s*([\d,]+(?:\.\d+)?)\s*$/i);
+      if(money){ cash = hiNum(money[1]); return; }
+      var cells = hiSplit(line).map(function(c){ return c.trim(); }), head = hiHeader(cells);
+      if(head){ map = head; return; }
+      if(/^[\s|:\-]+$|^\s*```/.test(line)) return;
+      var code, qty, cost, price;
+      if(map){
+        code = hiCode(cells[map.code]); qty = hiNum(cells[map.qty]); cost = hiNum(cells[map.cost]); price = hiNum(cells[map.price]);
+        if(!(cost>0) && map.total!==undefined && qty>0) cost = hiNum(cells[map.total])/qty;
+        var cur = map.cur===undefined ? '' : String(cells[map.cur]||'').toUpperCase();
+        if(code && code.m==='US' && cur && !/USD|美元|美金/.test(cur)) code = null;
+      } else {
+        var t = line.indexOf('|')>=0 ? cells : line.trim().split(/[\t，;；]+\s*|,\s+|\s+/).filter(Boolean);
+        if(t.length===1) t = cells;
+        if(/[^\x00-\x7f]/.test(t[0]) && hiCode(t[1])) t.shift(); // “名称 代码 …”的写法
+        code = hiCode(t[0]); t = t.slice(1);
+        while(t.length && isNaN(hiNum(t[0])) && !/看不清|[?？]/.test(t[0])) t.shift(); // 跳过名称
+        qty = hiNum(t[0]); cost = hiNum(t[1]); price = hiNum(t[2]);
+      }
+      if(/看不清|[?？]/.test(line) || !code || !(qty>=0)){ bad.push(line.trim().slice(0,40)); return; }
+      var k = code.m+code.code, x = items[k];
+      if(!x) items[k] = { key:k, m:code.m, code:code.code, qty:qty, cost:cost>0?cost:null, price:price>0?price:null };
+      else { x.cost = x.cost && cost>0 && x.qty+qty>0 ? (x.cost*x.qty+cost*qty)/(x.qty+qty) : null; x.qty += qty; x.price = price>0 ? price : x.price; }
+    });
+    return { items:Object.keys(items).map(function(k){ return items[k]; }), bad:bad, cash:cash };
+  }
+  function hiLots(key){
+    return state.positions.filter(function(p){ return p.status==='open' && hiKey(p)===key; })
+      .sort(function(a,b){ return String(a.openDate||'')<String(b.openDate||'')?-1:1; });
+  }
+  function hiSum(lots){ return lots.reduce(function(s,p){ return s+(Number(p.shares)||0); },0); }
+  function hiDiff(parsed){
+    var rows = [], seen = {}, markets = {};
+    parsed.items.forEach(function(x){
+      var lots = hiLots(x.key), have = hiSum(lots), d = x.qty-have, row = { key:x.key, m:x.m, code:x.code, have:have, qty:x.qty, price:x.price, on:true };
+      if(x.m==='A' && !lots.length && state.positions.some(function(p){ return p.status==='open' && p.currency==='KRW' && String(p.code)===x.code; })){ parsed.bad.push(x.code+'（和你的韩股代码相同，请在计算器里手动记）'); return; }
+      seen[x.key] = 1; markets[x.m] = 1;
+      if(Math.abs(d)<1e-6){ if(!have) return; row.kind = 'same'; }
+      else if(d>0){
+        row.kind = 'buy'; row.n = d; row.deal = x.cost;
+        if(have>0 && x.cost){ // 由新旧均价反推这次的买入价；差得离谱就不猜，用均价
+          var g = (x.cost*x.qty - lots.reduce(function(s,p){ return s+p.entry*p.shares; },0))/d, ref = x.price||x.cost;
+          if(g>ref*0.5 && g<ref*1.5) row.deal = g;
+        }
+      } else { row.kind = 'sell'; row.n = -d; row.deal = x.price; }
+      rows.push(row);
+    });
+    state.positions.forEach(function(p){
+      var k = p.status==='open' ? hiKey(p) : ''; if(!k || seen[k]) return; seen[k] = 1;
+      var m = k.charAt(0)==='A' && p.market==='A' ? 'A' : 'US', have = hiSum(hiLots(k));
+      if(markets[m]) rows.push({ key:k, m:m, code:String(p.code), have:have, qty:0, n:have, kind:'gone', deal:null, price:null, on:false });
+    });
+    return { rows:rows, bad:parsed.bad, cash:parsed.cash };
+  }
+  function hiRender(){
+    var el = document.getElementById('hi_preview');
+    if(!hiPlan){ el.innerHTML = ''; return; }
+    var moves = hiPlan.rows.filter(function(r){ return r.kind!=='same'; }), same = hiPlan.rows.length-moves.length, h = [], gone = [];
+    if(hiPlan.bad.length) h.push(lfAlert('warn','没看懂 '+hiPlan.bad.length+' 行，不会写入：'+hiPlan.bad.slice(0,5).map(reEscape).join('；')));
+    moves.forEach(function(r){
+      var i = hiPlan.rows.indexOf(r), cur = r.m==='A'?'¥':'$';
+      var what = r.kind==='buy' ? (r.have ? '加仓 ' : '新买 ')+hiShares(r.n) : (r.kind==='sell' ? (r.qty ? '减仓 ' : '清仓 ')+hiShares(r.n) : '已全部卖出就勾上');
+      (r.kind==='gone'?gone:h).push('<div class="opp-row" style="display:flex; align-items:center; gap:10px;"><input type="checkbox" data-hion="'+i+'"'+(r.on?' checked':'')+' aria-label="更新 '+reEscape(r.code)+'" style="width:20px; height:20px; flex:none;">'
+        +'<div style="flex:1; min-width:0;"><b>'+reEscape(r.code)+'</b><div class="helper" style="margin-top:0;">'+hiShares(r.have)+' → '+hiShares(r.qty)+' 股 · '+what+'</div></div>'
+        +'<label class="helper" style="margin:0; text-align:right;">'+(r.kind==='buy'?'买入价 ':'卖出价 ')+cur+'<input type="number" step="any" min="0" inputmode="decimal" data-hideal="'+i+'" value="'+(r.deal?Number(r.deal.toFixed(4)):'')+'" placeholder="必填" style="width:104px; display:block; text-align:right; margin-top:2px; background:var(--surface-2); border:1px solid var(--border); color:var(--text-1); font-family:var(--font-mono); font-size:16px; padding:7px 9px; border-radius:8px;"></label></div>');
+    });
+    if(gone.length) h.push('<details class="opp-row"><summary class="helper">这次名单里没有的 '+gone.length+' 只，默认不动</summary>'+gone.join('')+'</details>');
+    if(same) h.push('<div class="helper">'+same+' 只股数没变'+(hiPlan.rows.some(function(r){ return r.kind==='same' && r.price; })?'，只更新现价':'')+'。</div>');
+    if(hiPlan.cash!==null) h.push('<div class="helper">美元现金改为 $'+fmt(hiPlan.cash,2)+'。</div>');
+    if(!hiPlan.rows.length && hiPlan.cash===null) h.push('<div class="helper">没有可更新的内容。每行要有：代码 股数 成本价。</div>');
+    else {
+      if(moves.length) h.push('<div class="field" style="margin-top:10px;"><label>成交日期 <span class="unit">补录以前买的，改成当时的日期</span></label><input type="date" id="hi_date" value="'+lfToday()+'" max="'+lfToday()+'"></div>'
+        +'<div class="helper">价格是按均价或现价估的，和实际成交价不同就改掉。</div>');
+      h.push('<button class="btn" id="btnHiApply" style="margin-top:10px;">确认更新</button>');
+    }
+    el.innerHTML = h.join('');
+  }
+  function hiShares(n){ return Number(Number(n).toFixed(4)).toLocaleString('zh-CN',{maximumFractionDigits:4}); }
+  function hiRead(text){
+    if(!String(text||'').trim()){ toast('先粘贴持仓，或选一个文件'); return; }
+    hiPlan = hiDiff(hiParse(text)); hiRender();
+  }
+  function hiApply(){
+    var date = document.getElementById('hi_date') ? lfDate(document.getElementById('hi_date').value) : lfToday();
+    if(!date || date>lfToday()){ toast('成交日期不对'); return; }
+    var todo = hiPlan.rows.map(function(r, i){
+      if(r.kind==='same') return r;
+      var on = document.querySelector('[data-hion="'+i+'"]').checked, deal = Number(document.querySelector('[data-hideal="'+i+'"]').value);
+      return on ? Object.assign({}, r, { deal:deal }) : null;
+    }).filter(Boolean);
+    var miss = todo.filter(function(r){ return r.kind!=='same' && !(r.deal>0); })[0];
+    if(miss){ toast(miss.code+' 还没填成交价'); return; }
+    var before = { positions:JSON.parse(JSON.stringify(state.positions)), capitalA:state.settings.capitalA, capitalNonA:state.settings.capitalNonA, cash:lf.cash };
+    var ts = nowIso(), n = 0;
+    todo.forEach(function(r){
+      var lots = hiLots(r.key), last = lots[lots.length-1] || {};
+      if(r.kind==='buy'){
+        state.positions.push({ id:genId()+'h'+n, code:last.code||r.code, sector:last.sector||'', market:r.m==='A'?'A':'nonA', currency:r.m==='A'?'CNY':'USD',
+          entry:r.deal, stop:last.stop, target:last.target, shares:r.n, status:'open', openDate:date, currentPrice:r.price||r.deal, priceUpdatedAt:ts, correlation:last.correlation, beta:last.beta });
+        n++;
+      } else if(r.kind!=='same'){
+        var left = r.n; n++;
+        lots.forEach(function(p){ if(left<=1e-6) return; var q = Math.min(left, p.shares); left -= q; closeLot(p, q, r.deal, date, {}); }); // 先买的先卖
+      }
+      if(r.price) hiLots(r.key).forEach(function(p){ p.currentPrice = r.price; p.priceUpdatedAt = ts; });
+    });
+    if(hiPlan.cash!==null){ lf = lfClean(Object.assign({}, lf, { cash:hiPlan.cash })); lfStore(); }
+    var usd = hiPlan.cash===null && lfOn() && todo.some(function(r){ return r.m==='US' && r.kind!=='same'; });
+    saveSettings(true); savePositions(); fullRefreshUI();
+    before.after = state.meta.updatedAt; lsSet('beforeImport', JSON.stringify(before));
+    hiPlan = null; hiRender(); hiUndoShow(); document.getElementById('hi_text').value = '';
+    toast('已更新，'+n+' 笔买卖'); if(usd) document.getElementById('hi_preview').innerHTML = lfAlert('warn','美元现金没有跟着变，记得在“月检”里改。');
+  }
+  // 只有更新之后没再改过数据，才允许撤销，免得把后来的改动一起冲掉
+  function hiUndoData(){ try{ var b = JSON.parse(localStorage.getItem(LS_PREFIX+'beforeImport')); return b && Array.isArray(b.positions) && b.after===state.meta.updatedAt ? b : null; }catch(e){ return null; } }
+  function hiUndoShow(){ document.getElementById('btnHiUndo').style.display = hiUndoData() ? 'block' : 'none'; }
+  document.getElementById('btnHiUndo').addEventListener('click', function(){
+    var b = hiUndoData(); if(!b){ toast('之后又改过数据，不能撤销'); hiUndoShow(); return; }
+    state.positions = b.positions; state.settings.capitalA = b.capitalA; state.settings.capitalNonA = b.capitalNonA;
+    lf = lfClean(Object.assign({}, lf, { cash:b.cash })); lfStore(); localStorage.removeItem(LS_PREFIX+'beforeImport');
+    saveSettings(true); savePositions(); fullRefreshUI(); hiRender(); hiUndoShow(); toast('已恢复到更新前');
+  });
+  document.getElementById('btnHiRead').addEventListener('click', function(){ hiRead(document.getElementById('hi_text').value); });
+  document.getElementById('hi_preview').addEventListener('click', function(e){ if(e.target.id==='btnHiApply') hiApply(); });
+  document.getElementById('btnHiFile').addEventListener('click', function(){ document.getElementById('hi_file').click(); });
+  function hiDecode(buf){
+    var b = new Uint8Array(buf);
+    if((b[0]===0x50&&b[1]===0x4b) || (b[0]===0xd0&&b[1]===0xcf)) throw new Error('这是 Excel 文件：打开后全选复制，直接粘贴到上面');
+    if((b[0]===0xff&&b[1]===0xfe)) return new TextDecoder('utf-16le').decode(b);
+    try{ return new TextDecoder('utf-8',{fatal:true}).decode(b); }catch(e){ return new TextDecoder('gb18030').decode(b); }
+  }
+  document.getElementById('hi_file').addEventListener('change', function(){
+    var f = this.files && this.files[0], input = this; if(!f) return;
+    var rd = new FileReader();
+    rd.onload = function(){ try{ hiRead(hiDecode(rd.result)); }catch(e){ toast(e.message); } input.value = ''; };
+    rd.onerror = function(){ toast('文件读不出来'); input.value = ''; };
+    rd.readAsArrayBuffer(f);
+  });
+  document.getElementById('btnHiPrompt').addEventListener('click', function(){
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(HI_PROMPT).then(function(){ toast('已复制，连同截图发给 AI'); }).catch(function(){ toast('复制失败，请检查剪贴板权限'); });
     else toast('当前浏览器不支持复制');
   });
 
@@ -5367,7 +5575,9 @@ setTimeout(function(){
 
   loadState();
   if(lfOn()) goTab('lowfreq');
+  hiUndoShow();
   loadOpportunity();
+  loadPrices();
   loadMarketHistoryA();
   loadMarketHistoryUS();
   loadAutoMarketData();

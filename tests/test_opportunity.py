@@ -113,6 +113,14 @@ class Alerts(unittest.TestCase):
     def test_monthly(self):
         self.assertEqual(o.monthly(snap(23), date(2027, 1, 1))[0], '月检提醒 2027-01')
 
+    def test_latest_closes(self):
+        day = 1798036200   # 2026-12-23
+        raw = {'AAA': {'timestamp': [day - 86400, day], 'close': [1, 2.345]}, 'BBB': {'timestamp': [day - 86400, day], 'close': [9, None]}, 'CCC': {'timestamp': None, 'close': None}}
+        out = o.latest_closes(raw, 1)
+        self.assertEqual((out['date'], out['px']), ('2026-12-23', {'AAA': 2.35}))   # 停牌和空数据不写
+        with self.assertRaises(RuntimeError):
+            o.latest_closes(raw, 3)
+
 
 if __name__ == '__main__':
     unittest.main()

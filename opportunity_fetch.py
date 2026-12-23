@@ -5,6 +5,7 @@
 - 大盘分、板块：Yahoo 日线，每次运行都更新。
 - 个股：标普 500 名单（维基百科）+ Yahoo 周线 + SEC 财报，6 天内抓过就跳过。
 - data/opportunity-review.json 是人工联网核实的结论；公司出了新财报或满 100 天就失效，变回「待核实」。
+- data/prices.json 是一份通用名单的收盘价（标普 500 + 常见 ETF 和热门股），给月检页预填现价；名单和持仓无关。
 - log 记录每次入选之后跑赢还是跑输标普 500；alerts 记住提醒发到哪一步，避免重复。
 任何一块抓取失败都保留上一份并记进 errors，不用默认值冒充数据。
 规则依据与回测见 README「机会页」。
@@ -17,6 +18,14 @@ from urllib.request import Request, urlopen
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'data', 'opportunity.json')
 REVIEW = os.path.join(ROOT, 'data', 'opportunity-review.json')
+PRICES = os.path.join(ROOT, 'data', 'prices.json')
+# 标普 500 以外的常见 ETF 和热门股。这是公开文件，不要按自己的持仓往里加代码
+EXTRA = '''SPY VOO IVV VTI VT VXUS QQQ QQQM DIA IWM RSP MDY SCHD VYM VIG VUG VTV SCHG VGT SMH SOXX IGV XBI IBB ARKK ITA VNQ
+BND AGG TLT IEF SHY SGOV BIL LQD HYG GLD IAU SLV GDX EFA EEM VEA VWO KWEB FXI MCHI EWY EWJ INDA IBIT USO URA COPX TQQQ SQQQ SOXL SOXS UPRO
+XLK XLF XLE XLV XLY XLP XLI XLB XLU XLRE XLC
+TSM ASML ARM NVO AZN SAP SONY TM UL NVS SHEL BP TTE BABA PDD JD BIDU NIO XPEV LI TCOM NTES BILI TME FUTU SE MELI SHOP SPOT NU GRAB CPNG
+RY TD ENB CNI BHP RIO VALE INFY MSTR SOFI RIVN LCID HIMS RKLB IONQ RGTI QBTS ASTS OKLO SMR NBIS CRWV ALAB CRDO MRVL SNAP PINS U NET
+SNOW MDB ZS OKTA TWLO GTLB PATH AI AFRM UPST RBLX DKNG CELH CAVA ONON DUOL TEAM ZM DOCU ETSY CHWY W RDDT GME AMC MARA RIOT CLSK'''.split()
 SECTORS = [('XLK', '科技'), ('XLF', '金融'), ('XLE', '能源'), ('XLV', '医疗保健'), ('XLY', '非必需消费'), ('XLP', '必需消费'),
            ('XLI', '工业'), ('XLB', '原材料'), ('XLU', '公用事业'), ('XLRE', '房地产'), ('XLC', '通信服务')]
 SKIP_SECTORS = ('Financials', 'Real Estate')  # 现金流口径和普通公司不可比
@@ -100,6 +109,45 @@ def constituents():
     if len(rows) < 450:
         raise RuntimeError('标普 500 名单只解析到 %d 家' % len(rows))
     return rows
+
+
+def close_prices(old):
+    """通用名单的最近收盘价。Yahoo 这个接口一次最多 20 只。"""
+    try:
+        codes = [r['code'] for r in constituents()]
+    except Exception:
+        codes = list(old.get('px') or {})   # 名单读不到就沿用上次的
+    codes = sorted(set(codes) | set(EXTRA))
+    groups = [codes[i:i + 20] for i in range(0, len(codes), 20)]
+    url = 'https://query1.finance.yahoo.com/v8/finance/spark?symbols=%s&range=5d&interval=1d'
+    with ThreadPoolExecutor(6) as ex:
+        parts = list(ex.map(lambda g: json.loads(get(url % ','.join(g))), groups))
+    return latest_closes({k: v for p in parts for k, v in p.items()}, len(codes))
+
+
+def latest_closes(raw, expected):
+    last = {}
+    for code, v in raw.items():
+        pts = [(t, c) for t, c in zip(v.get('timestamp') or [], v.get('close') or []) if c]
+        if pts:
+            last[code] = (datetime.fromtimestamp(pts[-1][0], timezone.utc).strftime('%Y-%m-%d'), pts[-1][1])
+    day = max((d for d, _ in last.values()), default='')
+    px = {k: round(c, 4 if c < 1 else 2) for k, (d, c) in sorted(last.items()) if d == day}   # 停牌、退市的旧价不要
+    if len(px) < .9 * expected:
+        raise RuntimeError('只拿到 %d / %d 只' % (len(px), expected))
+    return {'date': day, 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'px': px}
+
+
+def refresh_prices():
+    try:
+        with open(PRICES, encoding='utf-8') as f:
+            old = json.load(f)
+    except (FileNotFoundError, ValueError):
+        old = {}
+    new = close_prices(old)
+    with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(new, f, ensure_ascii=False, indent=0)
+    os.replace(PRICES + '.tmp', PRICES)
 
 
 def frame(tag, period, unit='USD'):
@@ -312,6 +360,10 @@ def main():
         send_issue(*monthly(data, today))
         return 0
     errors, fresh = [], False
+    try:
+        refresh_prices()
+    except Exception as e:
+        errors.append('收盘价：%s' % e)
     try:
         data['market'], data['sectors'] = market_and_sectors()
         fresh = True
