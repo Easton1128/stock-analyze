@@ -276,10 +276,10 @@ def plan_alerts(data, st):
 
 
 def send_issue(title, body):
-    """在本仓库开一个 issue 并 @ 仓库主人，由 GitHub 发通知邮件。"""
+    """在本仓库开一个 issue 并 @ 仓库主人，由 GitHub 发通知邮件（不再指派，否则会收到两封）。"""
     repo = os.environ['GITHUB_REPOSITORY']
     owner = repo.split('/')[0]
-    payload = json.dumps({'title': title, 'body': body + '\n\n@' + owner, 'assignees': [owner]}).encode()
+    payload = json.dumps({'title': title, 'body': body + '\n\n@' + owner}).encode()
     req = Request('https://api.github.com/repos/%s/issues' % repo, data=payload, method='POST',
                   headers={'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'], 'Accept': 'application/vnd.github+json', 'User-Agent': 'stock-analyze'})
     with urlopen(req, timeout=30) as r:
