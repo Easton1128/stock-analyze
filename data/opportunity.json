@@ -1,17 +1,17 @@
 {
  "market": {
-  "score": 22,
+  "score": 20,
   "tier": "平常",
   "parts": [
    9.4,
    3.9,
-   9.1
+   6.8
   ],
   "drawdown": 5.6,
   "vix5": 18.9,
-  "sectorsBelow": 4,
+  "sectorsBelow": 3,
   "sectorsTotal": 11,
-  "spClose": 7378.43,
+  "spClose": 7378.44,
   "date": "2026-12-23"
  },
  "sectors": {
@@ -78,14 +78,14 @@
    {
     "code": "XLB",
     "name": "原材料",
-    "ret12": 11.5,
+    "ret12": 11.6,
     "ret6": -2.4,
     "above200": false
    },
    {
     "code": "XLI",
     "name": "工业",
-    "ret12": 9.7,
+    "ret12": 9.8,
     "ret6": -5.9,
     "above200": false
    },
@@ -94,7 +94,7 @@
     "name": "公用事业",
     "ret12": 5.4,
     "ret6": -3.3,
-    "above200": false
+    "above200": true
    },
    {
     "code": "XLF",
@@ -106,7 +106,7 @@
    {
     "code": "XLC",
     "name": "通信服务",
-    "ret12": 1.6,
+    "ret12": 1.7,
     "ret6": 10.2,
     "above200": true
    },
@@ -135,7 +135,7 @@
     "code": "DECK",
     "name": "Deckers Brands",
     "cik": "910521",
-    "price": 75.36,
+    "price": 75.37,
     "drawdown": 65,
     "rank5y": 100,
     "fcfYield": 10.3,
@@ -223,7 +223,7 @@
     "code": "CRM",
     "name": "Salesforce",
     "cik": "1108524",
-    "price": 153.79,
+    "price": 153.8,
     "drawdown": 58,
     "rank5y": 100,
     "fcfYield": 8.6,
@@ -245,7 +245,7 @@
     "code": "FICO",
     "name": "Fair Isaac",
     "cik": "814547",
-    "price": 625.36,
+    "price": 625.23,
     "drawdown": 74,
     "rank5y": 99,
     "fcfYield": 6.2,
@@ -267,7 +267,7 @@
     "code": "LII",
     "name": "Lennox International",
     "cik": "1069202",
-    "price": 352.26,
+    "price": 352.25,
     "drawdown": 47,
     "rank5y": 97,
     "fcfYield": 5.0,
@@ -294,7 +294,7 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-23T21:03:30+00:00",
+ "generated_at": "2026-12-23T21:20:28+00:00",
  "errors": [],
  "log": [
   {
@@ -314,7 +314,7 @@
    "name": "Salesforce",
    "date": "2026-12-23",
    "done": false,
-   "price": 153.79,
+   "price": 153.8,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -325,7 +325,7 @@
    "name": "Deckers Brands",
    "date": "2026-12-23",
    "done": false,
-   "price": 75.36,
+   "price": 75.37,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -358,7 +358,7 @@
    "name": "Lennox International",
    "date": "2026-12-23",
    "done": false,
-   "price": 352.26,
+   "price": 352.25,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -391,7 +391,7 @@
    "name": "必需消费",
    "date": "2026-12-23",
    "done": false,
-   "price": 88.38,
+   "price": 88.37,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
@@ -402,7 +402,7 @@
    "name": "Fair Isaac",
    "date": "2026-12-23",
    "done": false,
-   "price": 625.36,
+   "price": 625.23,
    "asof": "2026-12-23",
    "ret": 0.0,
    "sp": 0.0
