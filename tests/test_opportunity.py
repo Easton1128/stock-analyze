@@ -231,6 +231,17 @@ class Alerts(unittest.TestCase):
             rows, name = m.fetch_a_universe()
             self.assertEqual((len(rows), name), (3150, 'eastmoney-public-fallback'))
 
+    def test_us_trade_day(self):
+        """任务晚到零点后、或休市日才跑，日期都要记成真正的交易日，不多出一天。"""
+        close = 1798136401   # 纽约 2026-12-24 13:20（提前收盘）
+        chart = {'chart': {'result': [{'timestamp': [close], 'indicators': {'quote': [{'close': [100], 'volume': [5]}]}}]}}
+        ny = lambda *t: datetime(2026, 12, *t, tzinfo=m.ZoneInfo('America/New_York'))
+        hist = [{'date': d, 'slot': 'T+2h', 'turnover': 5, 'mainline': '科技', 'captured_at': d + 'T18:00'} for d in ('2026-12-23', '2026-12-26')]
+        with mock.patch.object(m, 'get_json', return_value=chart), mock.patch.object(m, 'us_sector_flow', return_value=['科技']):
+            for now in (ny(24, 18), ny(25, 1), ny(25, 18)):
+                run = m.us_snapshot(now, hist)
+                self.assertEqual((run['date'], run['mainlineStartDate'], run['mainlineDays']), ('2026-12-24', '2026-12-23', 2))
+
     def test_fx(self):
         head = 'KEY,CURRENCY,TIME_PERIOD,OBS_VALUE\n'
         row = lambda c, d, v: 'x,%s,%s,%s\n' % (c, d, v)
