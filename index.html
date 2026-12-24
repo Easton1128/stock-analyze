@@ -1605,6 +1605,7 @@
     <div class="field"><label>写给到时候的自己 <span class="unit">只存在本机</span></label><textarea id="as_note" rows="2" maxlength="500" placeholder="例如：只买哪几样、分几次、什么情况下不买"></textarea></div>
     <button class="btn secondary" id="btnAsPlan">保存预案</button>
     <details style="margin-top:12px;"><summary class="as-more">过去到了五年一遇，后来怎么样</summary><div id="asPast"></div></details>
+    <details><summary class="as-more" id="asLogHead">提醒过的，后来怎样</summary><div id="asLog"></div></details>
   </div>
   <div class="card">
     <div class="card-title">板块：当前最强，最多 3 个 <span class="tag" id="oppSectorDate">--</span></div>
@@ -6193,6 +6194,22 @@ setTimeout(function(){
     var pts = [], n = a.length-1; a.forEach(function(v, i){ if(v!==null) pts.push((i/n*100).toFixed(1)+','+(44-Math.min(100,v)*.42).toFixed(1)); });
     return '<svg viewBox="0 0 100 46" preserveAspectRatio="none" role="img" aria-label="近五年走势"><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
   }
+  function asFunds(x){
+    var f = assets.funds || {}, a = (f.list||{})[x.id] || [], n = (f.notes||{})[x.id] || (f.notes||{})[x.kind];
+    if(!a.length && !n) return '';
+    return '<div style="margin-top:8px;"><b>欧洲能买的对应产品</b>'+(a.length ? a.map(function(r){
+      return '<br>'+reEscape(r.name)+'：'+reEscape(r.at)+' '+reEscape(r.code)+'，ISIN '+reEscape(r.isin)+'，年费 '+fmt(r.fee,2)+'%，规模约 '+fmt(r.size/100, r.size<1000?1:0)+' 亿欧元'+(r.note?'（'+reEscape(r.note)+'）':''); }).join('')
+      +'<br><small>'+reEscape(f.checked)+' 核对'+(oppStale(f.checked, 365)?'，超过一年了，下单前重新核对':'')+'。只是信息，不是推荐；价格和上面的点位不是同一个数。</small>' : '<br>'+reEscape(n))+'</div>';
+  }
+  function asLog(){
+    var a = (assets.log||[]).slice().sort(function(x,y){ return x.date<y.date?1:-1; }), done = a.filter(function(e){ return isFinite(e.m12) && isFinite(e.usual) && e.usual!==null; });
+    setText('asLogHead', '提醒过的，后来怎样（'+a.length+' 次）');
+    if(!a.length) return '<div class="helper">还没有提醒过。</div>';
+    function avg(k){ return done.reduce(function(s,e){ return s+e[k]; },0)/done.length; }
+    return '<div class="helper">'+(done.length ? '满一年的 '+done.length+' 次：平均 '+lfSigned(avg('m12'),1)+'%，这类资产平常一年 '+lfSigned(avg('usual'),1)+'%。' : '还没有满一年的，先记着。')+'</div>'
+      +a.slice(0,40).map(function(e){ return '<div class="opp-row"><div class="top"><b>'+reEscape(e.name)+' '+e.score+' 分</b><span>'+lfSigned(e.ret,1)+'%</span></div><div class="helper">'+reEscape(e.date)+' 起，最深跌到 '+lfSigned(e.dip,1)+'%'
+        +[['m3','3 个月'],['m6','6 个月'],['m12','12 个月']].map(function(m){ return isFinite(e[m[0]]) ? ' · '+m[1]+' '+lfSigned(e[m[0]],1)+'%' : ''; }).join('')+(e.done?' · 已结束':'')+'</div></div>'; }).join('');
+  }
   function asPast(kind){ return ((assets.backtest||{})[kind]||{}).low75; }
   function asRow(x){
     var cls = x.score>=75 ? ' hit' : x.score>=50 ? ' near' : '', old = asOld(x), p = asPast(x.kind);
@@ -6203,7 +6220,7 @@ setTimeout(function(){
       +'<table class="as-table">'+lv.map(function(r){ return '<tr><td>'+r[0]+'</td><td>'+asNum(r[1])+'</td><td>'+r[2]+'</td></tr>'; }).join('')+'</table>'
       +'过去到过五年一遇的年份：'+reEscape(x.seen||'没有')+'（看了 '+x.years+' 年）。'
       +(x.hot>=50 ? '比近一年均价高 '+x.above+'%，涨得比较急，'+(x.hotEvery>=1.5?'约 '+fmt(x.hotEvery,1)+' 年一遇。':'近期少见。') : '')
-      +(x.years<15 ? '历史短，参考性低。' : p ? (p.y1<=p.usual1 ? '这一类没有“跌多了就会涨”的规律。' : '') : '')+(old ? '数据没更新，先别按它判断。' : '')+'</div></details>';
+      +(x.years<15 ? '历史短，参考性低。' : p ? (p.y1<=p.usual1 ? '这一类没有“跌多了就会涨”的规律。' : '') : '')+(old ? '数据没更新，先别按它判断。' : '')+asFunds(x)+'</div></details>';
   }
   function asPlanNow(){
     var top = asLive().filter(function(x){ return x.score>=50; }), pl = lf.plan;
@@ -6233,7 +6250,7 @@ setTimeout(function(){
     oppHtml('asPast', '<table class="as-table"><tr><th></th><th>次数</th><th>一年后</th><th>平常</th><th>通常再跌</th><th>最差</th></tr>'+Object.keys(names).map(function(k){
       var r = asPast(k); return r ? '<tr><td>'+names[k]+'</td><td>'+r.n+'</td><td>'+lfSigned(r.y1,0)+'%</td><td>'+lfSigned(r.usual1,0)+'%</td><td>'+fmt(r.dip,0)+'%</td><td>'+fmt(r.worst,0)+'%</td></tr>' : ''; }).join('')
       +'</table><div class="helper" style="margin-top:6px;">逐周重放历史，每一周只用当时已有的数据。“再跌”是到线之后一年内。次数少、行情常常挤在一起，只当参考。加密货币历史太短，没有回测。</div>');
-    oppHtml('asPlanNow', asPlanNow());
+    oppHtml('asPlanNow', asPlanNow()); oppHtml('asLog', asLog());
   }
   function loadAssets(){
     renderAssets();

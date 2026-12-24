@@ -1,0 +1,22 @@
+{"checked": "2026-12-24", "source": "justETF 各基金页面", "notes": {"DX-Y.NYB": "不用另找：没有对冲汇率的美元资产，本身就带着美元的涨跌。", "cn": "没查到只跟这个 A 股行业的欧洲基金；欧洲能买到的 A 股宽基见“沪深 300”。"}, "list": {
+"^GSPC": [{"name": "iShares Core S&P 500 UCITS ETF", "isin": "IE00B5BMR087", "code": "SXR8", "at": "德国 Xetra", "fee": 0.07, "size": 144207}],
+"^NDX": [{"name": "iShares Nasdaq 100 UCITS ETF", "isin": "IE00B53SZB19", "code": "SXRV", "at": "德国 Xetra", "fee": 0.3, "size": 28568}],
+"000300": [{"name": "Xtrackers CSI 300 Swap UCITS ETF", "isin": "LU0779800910", "code": "XCHA", "at": "德国 Xetra", "fee": 0.5, "size": 1732, "note": "用掉期跟踪指数"}],
+"^HSI": [{"name": "Xtrackers MSCI China UCITS ETF", "isin": "LU0514695690", "code": "XCS6", "at": "德国 Xetra", "fee": 0.65, "size": 771, "note": "相近，但不是恒生指数；恒生指数的欧洲基金没查到规模够、还在正常交易的"}],
+"GC=F": [{"name": "iShares Physical Gold ETC", "isin": "IE00B4ND3602", "code": "PPFB", "at": "德国 Xetra", "fee": 0.12, "size": 31522, "note": "实物黄金票据，不是基金"}],
+"TLT": [{"name": "iShares USD Treasury Bond 20+yr UCITS ETF", "isin": "IE00BSKRJZ44", "code": "IS04", "at": "德国 Xetra", "fee": 0.07, "size": 1339}, {"name": "同上，对冲欧元汇率", "isin": "IE00BD8PGZ49", "code": "IUSV", "at": "德国 Xetra", "fee": 0.1, "size": 976}],
+"IEF": [{"name": "iShares USD Treasury Bond 7-10yr UCITS ETF", "isin": "IE00B1FZS798", "code": "IUSM", "at": "德国 Xetra", "fee": 0.07, "size": 3297}],
+"BTC-USD": [{"name": "CoinShares Physical Bitcoin", "isin": "GB00BLD4ZL17", "code": "BITC", "at": "德国 Xetra", "fee": 0.15, "size": 989, "note": "交易所票据，不是基金"}],
+"ETH-USD": [{"name": "CoinShares Physical Staked Ethereum", "isin": "GB00BLD4ZM24", "code": "CETH", "at": "德国 Xetra", "fee": 0, "size": 232, "note": "交易所票据，不是基金；带质押"}],
+"XLRE": [{"name": "Invesco US Real Estate Sector UCITS ETF", "isin": "IE00BYM8JD58", "code": "XRES", "at": "米兰", "fee": 0.14, "size": 143, "note": "用掉期跟踪指数"}],
+"XLK": [{"name": "iShares S&P 500 Information Technology Sector UCITS ETF", "isin": "IE00B3WJKG14", "code": "QDVE", "at": "德国 Xetra", "fee": 0.15, "size": 16728}],
+"XLC": [{"name": "iShares S&P 500 Communication Sector UCITS ETF", "isin": "IE00BDDRF478", "code": "IU5C", "at": "德国 Xetra", "fee": 0.15, "size": 1168}],
+"XLY": [{"name": "iShares S&P 500 Consumer Discretionary Sector UCITS ETF", "isin": "IE00B4MCHD36", "code": "QDVK", "at": "德国 Xetra", "fee": 0.15, "size": 799}],
+"XLP": [{"name": "iShares S&P 500 Consumer Staples Sector UCITS ETF", "isin": "IE00B40B8R38", "code": "2B7D", "at": "德国 Xetra", "fee": 0.15, "size": 489}],
+"XLV": [{"name": "iShares S&P 500 Health Care Sector UCITS ETF", "isin": "IE00B43HR379", "code": "QDVG", "at": "德国 Xetra", "fee": 0.15, "size": 3118}],
+"XLF": [{"name": "iShares S&P 500 Financials Sector UCITS ETF", "isin": "IE00B4JNQZ49", "code": "QDVH", "at": "德国 Xetra", "fee": 0.15, "size": 2098}],
+"XLI": [{"name": "iShares S&P 500 Industrials Sector UCITS ETF", "isin": "IE00B4LN9N13", "code": "2B7C", "at": "德国 Xetra", "fee": 0.15, "size": 653}],
+"XLE": [{"name": "iShares S&P 500 Energy Sector UCITS ETF", "isin": "IE00B42NKQ00", "code": "QDVF", "at": "德国 Xetra", "fee": 0.15, "size": 1520}],
+"XLB": [{"name": "iShares S&P 500 Materials Sector UCITS ETF", "isin": "IE00B4MKCJ84", "code": "2B7B", "at": "德国 Xetra", "fee": 0.15, "size": 175}],
+"XLU": [{"name": "iShares S&P 500 Utilities Sector UCITS ETF", "isin": "IE00B4KBBD01", "code": "2B7A", "at": "德国 Xetra", "fee": 0.15, "size": 1050}]
+}}

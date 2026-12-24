@@ -1,5 +1,5 @@
 """机会抓取规则离线测试（虚构数据）。运行：python -m unittest discover tests"""
-import os, sys, unittest
+import json, os, sys, unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -120,6 +120,30 @@ class Alerts(unittest.TestCase):
         self.assertEqual(title, '到五年一遇：甲；接近五年一遇：A 股戊、乙；个股待核实：A')      # 数据过期的丁不提醒
         self.assertIn('一年后平均 +12%（平常 +9%），一年内通常还会再跌 19%，最差 65%', body)
         self.assertEqual(patch['levels'], {'甲': 75, '乙': 50, '戊': 50})
+
+    def test_asset_log(self):
+        b, saved = dict(board(甲=80), funds={'checked': '2026-12-24', 'notes': {'other': '不用另找。'}, 'list': {'甲': [{'name': '基金甲', 'isin': 'IE1', 'code': 'AAA', 'at': 'Xetra', 'fee': .07, 'size': 900}]}}), []
+        sent = []
+        for i in range(2):
+            o.run_alerts({'alerts': {'levels': {'甲': 75} if i else {}}}, b, lambda t, x: sent.append(x), lambda p, d: saved.append(p))
+        self.assertIn('- 甲：基金甲（Xetra AAA，ISIN IE1，年费 0.07%）', sent[0])
+        self.assertEqual((len(b['log']), len(saved)), (1, 1))       # 没有新提醒就不记
+        e = b['log'][0]
+        self.assertEqual((e['level'], e['usual'], e['done']), (75, 9, False))
+        e['date'], px = '2026-01-01', [100] + [90] * 99 + [110] * 100 + [120] * 400
+        a.track(e, rows('2026-01-01', px[:120]))
+        self.assertEqual((e['m3'], e['ret'], e['dip'], 'm6' in e, e['done']), (-10, 10, -10, False, False))
+        a.track(e, rows('2026-01-01', px))
+        self.assertEqual((e['m3'], e['m6'], e['m12'], e['asof'], e['done']), (-10, 10, 20, '2027-01-01', True))
+
+    def test_funds(self):
+        with open(a.FUNDS, encoding='utf-8') as f:
+            f = json.load(f)
+        self.assertEqual([x[0] for x in a.ASSETS if x[0] not in f['list'] and x[0] not in f['notes'] and x[3] not in f['notes']], [])   # 每一项都有交代
+        for r in [r for v in f['list'].values() for r in v]:
+            digits = ''.join(str(int(c, 36)) for c in r['isin'][:-1])
+            total = sum(sum(map(int, str(int(d) * (2 if i % 2 == 0 else 1)))) for i, d in enumerate(reversed(digits)))
+            self.assertEqual((10 - total % 10) % 10, int(r['isin'][-1]), r)     # ISIN 校验位
 
     def test_monthly(self):
         title, body = o.monthly(board(甲=80, 乙=10), date(2027, 1, 1))

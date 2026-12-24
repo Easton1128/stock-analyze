@@ -8,7 +8,7 @@
     python assets_fetch.py              只更新 data/assets.json
     python assets_fetch.py --backtest   重做回测，写 data/assets-backtest.json
 """
-import csv, json, math, os, sys, time
+import bisect, csv, json, math, os, sys, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -18,6 +18,7 @@ import market_fetch as mf
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'data', 'assets.json')
 CN = os.path.join(ROOT, 'data', 'cn-history.csv')       # A 股指数历史，固定不变；之后的日子每次现取
+FUNDS = os.path.join(ROOT, 'data', 'eu-funds.json')           # 人工核对过的欧洲对应基金
 BACKTEST = os.path.join(ROOT, 'data', 'assets-backtest.json')
 YEAR, LEVELS, SCORES = 365.25, (3, 5, 10), (50, 75, 100)
 # 代码、名称、分组、回测归类
@@ -198,8 +199,38 @@ def jump(series, kind):
     return kind != 'crypto' and abs(series[-1][1] / series[-2][1] - 1) > .25
 
 
+def track(e, series):
+    """提醒之后的涨跌：满 3、6、12 个月各记一次，跟踪一年。基准价每次从同一份行情里取，分红调整后口径不变。"""
+    days = [d for d, _ in series]
+    end = (date.fromisoformat(e['date']) + timedelta(days=365)).isoformat()
+    i = bisect.bisect_right(days, e['date']) - 1
+    if i < 0 or e.get('done'):
+        return
+    base = series[i][1]
+
+    def at(day):
+        return round((series[bisect.bisect_right(days, day) - 1][1] / base - 1) * 100, 1)
+    for key, n in (('m3', 91), ('m6', 182), ('m12', 365)):
+        day = (date.fromisoformat(e['date']) + timedelta(days=n)).isoformat()
+        if key not in e and days[-1] >= day:
+            e[key] = at(day)
+    e['asof'] = min(days[-1], end)
+    e['ret'] = at(e['asof'])
+    e['dip'] = round((min(v for d, v in series[i:] if d <= end) / base - 1) * 100, 1)
+    e['done'] = days[-1] >= end
+
+
+def add_log(assets, rows):
+    """提醒邮件发出后，记下当时的位置和这类资产平常一年涨多少。"""
+    for x in rows:
+        line = max(s for s in SCORES if x['score'] >= s)
+        bt = ((assets.get('backtest') or {}).get(x['kind']) or {}).get('low%d' % line) or {}
+        assets.setdefault('log', []).append({'id': x['id'], 'name': label(x), 'kind': x['kind'], 'date': x['date'], 'level': line, 'score': x['score'], 'price': x['price'],
+                                             'usual': bt.get('usual1'), 'asof': x['date'], 'ret': 0, 'dip': 0, 'done': False})
+
+
 def build(old, get=None):
-    seed = cn_seed() if get is None else {}
+    seed, log = cn_seed() if get is None else {}, old.get('log') or []
 
     def one(a):
         code, name, group, kind = a
@@ -208,7 +239,11 @@ def build(old, get=None):
                 s = get(code) if get else (cn(code, seed) if code in seed else yahoo(code))
                 if jump(s, kind):
                     raise RuntimeError('最后一天涨跌超过 25%')
-                return dict(rate(s), id=code, name=name, group=group, kind=kind), None
+                row = dict(rate(s), id=code, name=name, group=group, kind=kind)
+                for e in log:
+                    if e['id'] == code:
+                        track(e, s)
+                return row, None
             except Exception as e:
                 err = e
                 if get is None:
@@ -224,7 +259,7 @@ def build(old, get=None):
                 out.append(row)
     if len(errors) > len(ASSETS) / 2:
         raise RuntimeError('大半没取到：' + '；'.join(errors[:3]))
-    return {'schema': 1, 'date': max(x['date'] for x in out), 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'errors': errors, 'list': out}
+    return {'schema': 1, 'date': max(x['date'] for x in out), 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'errors': errors, 'log': log, 'list': out}
 
 
 def live(assets, days=7):
@@ -244,11 +279,12 @@ def refresh():
     except FileNotFoundError:
         old = {}
     data = build(old)
-    try:
-        with open(BACKTEST, encoding='utf-8') as f:
-            data['backtest'] = json.load(f)
-    except FileNotFoundError:
-        pass
+    for key, path in (('backtest', BACKTEST), ('funds', FUNDS)):
+        try:
+            with open(path, encoding='utf-8') as f:
+                data[key] = json.load(f)
+        except FileNotFoundError:
+            pass
     save(OUT, data)
     return data
 

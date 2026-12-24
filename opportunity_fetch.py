@@ -372,6 +372,18 @@ def asset_table(rows):
         '| %s | %d | %s | -%s%% | %s | %s |' % (af.label(x), x['score'], often(x), x['down'], x['price'], x['at'][1]) for x in rows)
 
 
+def fund_note(assets, rows):
+    """欧洲散户买得到的对应基金，只列信息。"""
+    f, out = assets.get('funds') or {}, []
+    for x in rows:
+        a = (f.get('list') or {}).get(x['id']) or []
+        text = '；'.join('%s（%s %s，ISIN %s，年费 %.2f%%%s）' % (r['name'], r['at'], r['code'], r['isin'], r['fee'], '，' + r['note'] if r.get('note') else '') for r in a)
+        text = text or (f.get('notes') or {}).get(x['id']) or (f.get('notes') or {}).get(x['kind'])
+        if text:
+            out.append('- %s：%s' % (af.label(x), text))
+    return '\n\n欧洲能买的对应产品（%s 核对，只是信息，不是推荐）：\n%s' % (f['checked'], '\n'.join(out)) if out else ''
+
+
 def plan_alerts(data, assets, st):
     """有新情况就返回 (标题, 正文, 发送成功后要写入的状态)，没有返回 None。一次更新最多一封。st 会就地处理“回落后重新计数”。"""
     levels, near, titles, body = st.setdefault('levels', {}), [], [], []
@@ -388,7 +400,7 @@ def plan_alerts(data, assets, st):
         near.sort(key=lambda x: -x['score'])
         hit, close = [af.label(x) for x in near if x['score'] >= 75], [af.label(x) for x in near if x['score'] < 75]
         titles += (['到五年一遇：' + '、'.join(hit)] if hit else []) + (['接近五年一遇：' + '、'.join(close)] if close else [])
-        body.append(asset_table(near) + '\n\n50 分是三年一遇（接近），75 分是五年一遇，100 分是十年一遇。\n\n过去到过之后：\n' + history_note(assets, {x['kind'] for x in near})
+        body.append(asset_table(near) + '\n\n50 分是三年一遇（接近），75 分是五年一遇，100 分是十年一遇。\n\n过去到过之后：\n' + history_note(assets, {x['kind'] for x in near}) + fund_note(assets, near)
                     + '\n\n怎么用：接近时只看，弄清为什么跌、现金够不够；到五年一遇再按自己事先写好的预案分批。跌得少见不等于该买。')
     asked = st.setdefault('asked', {})
     codes = {s['code'] for s in (data.get('stocks') or {}).get('list', [])}
@@ -432,13 +444,17 @@ def monthly(assets, today, status=''):
     return title, body + (status + '\n\n' if status else '') + '[打开终端](%s)' % PAGE
 
 
-def run_alerts(data, assets, send):
+def run_alerts(data, assets, send, save=af.save):
     st = data.setdefault('alerts', {})
     plan = plan_alerts(data, assets, st)
     if plan:
         send(plan[0], plan[1])       # 先发成功再记状态：宁可偶尔重发，不漏发
+        new = [x for x in assets['list'] if x['id'] in plan[2]['levels']] if assets else []
         for k, v in plan[2].items():
             st[k].update(v)
+        if new:
+            af.add_log(assets, new)
+            save(af.OUT, assets)
 
 
 def main():

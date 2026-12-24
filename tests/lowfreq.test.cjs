@@ -366,6 +366,14 @@ test('市场总览：一句话结论、到位价格、过期和历史短都说�
   p.set('as_p50', '0'); p.set('as_p75', '40'); p.set('as_note', '只买 <宽基>'); p.click('btnAsPlan'); assert.deepEqual(p.lf().plan, { pct: [0, 40, null], note: '只买 <宽基>' });
   assert.match(p.t('asPlanNow'), /甲 80 分：按预案最多用现金的 40%（约 \$800）黄金 67 分：按预案不动.*你写过：只买 <宽基>/); assert.deepEqual(p.errors, []);
 });
+test('市场总览：列出欧洲对应产品，提醒过的记录后来怎样', async () => {
+  const e = o => Object.assign({ id: 'X', name: '甲<b>', date: day(-400), level: 75, score: 78, usual: 9, asof: today, ret: 20, dip: -12, done: true, m3: -5, m6: 3, m12: 20 }, o);
+  const b = Object.assign(board(asset(), asset({ id: 'D', name: '乙', kind: 'cn' }), asset({ id: 'Z', name: '丙' })), { log: [e(), e({ name: '黄金', date: day(-10), ret: 1.5, dip: 0, done: false, m3: undefined, m6: undefined, m12: undefined })], funds: { checked: day(-400), notes: { cn: '没有<i>。' }, list: { X: [{ name: '基金<i>', isin: 'IE1', code: 'AAA', at: 'Xetra', fee: .07, size: 144207, note: '掉期' }] } } });
+  const p = open([], rules(), null, { assets: b }); await tick(); p.tab('scan'); const m = p.t('asMain');
+  assert.match(m, /基金<i>：Xetra AAA，ISIN IE1，年费 0\.07%，规模约 1,?442 亿欧元（掉期）.*超过一年了，下单前重新核对/); assert.match(m, /没有<i>。/);
+  assert.equal(p.t('asLogHead'), '提醒过的，后来怎样（2 次）'); assert.match(p.t('asLog'), /满一年的 1 次：平均 \+20\.0%，这类资产平常一年 \+9\.0%.*黄金 78 分\+1\.5%.*甲<b> 78 分\+20\.0%.*最深跌到 -12\.0% · 3 个月 -5\.0% · 6 个月 \+3\.0% · 12 个月 \+20\.0% · 已结束/);
+  assert.deepEqual(p.errors, []);
+});
 test('市场总览：都平常时说清楚不用动，读不到时提示', async () => {
   const p = open([], rules(), null, { assets: board(asset(), asset({ id: 'Y', name: '乙' })) }); await tick(); p.tab('scan'); assert.match(p.t('asHead'), /没有到五年一遇的。也没有接近的。按月检计划走就行/); assert.equal(p.t('asPlanNow'), '');
   const q = open([], rules()); await tick(); q.tab('scan'); assert.match(q.t('asHead'), /没读到/);
