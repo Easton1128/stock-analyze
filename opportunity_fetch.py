@@ -2,7 +2,8 @@
 """美股「约五年一遇」机会快照 → data/opportunity.json
 
 只用免费公开数据，不调用 AI：
-- 大盘分、板块：Yahoo 日线，每次运行都更新。
+- 市场总览（几年一遇的评分）由 assets_fetch.py 写 data/assets.json，每次运行都更新，也用来发提醒。
+- 最强板块：Yahoo 日线，每次运行都更新。
 - 个股：标普 500 名单（维基百科）+ Yahoo 周线 + SEC 财报，6 天内抓过就跳过。
 - data/opportunity-review.json 是人工联网核实的结论；公司出了新财报或满 100 天就失效，变回「待核实」。
 - data/prices.json 是一份通用名单的收盘价（标普 500 + 常见 ETF 和热门股），给月检页预填现价；名单和持仓无关。
@@ -15,6 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from urllib.request import Request, urlopen
+
+import assets_fetch as af
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'data', 'opportunity.json')
@@ -37,7 +40,7 @@ CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
 SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
 STOCK_DAYS, REVIEW_DAYS, SPLIT_DAYS = 6, 100, 7
 HORIZON = {'stock': 365, 'rejected': 365, 'sector': 91}   # 每条记录跟踪多久
-REARM = 20   # 机会分从提醒档回落 20 分以上才重新计数，避免在线附近反复发
+REARM = 20   # 分数从提醒档回落 20 分以上才重新计数，避免在线附近反复发
 PAGE = 'https://easton1128.github.io/stock-analyze/'
 
 
@@ -52,10 +55,6 @@ def get(url, ua='Mozilla/5.0', tries=3):
             time.sleep(2 * (i + 1))
 
 
-def clamp(v, a, b):
-    return max(a, min(b, v))
-
-
 def daily(symbol, span):
     r = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=%s&interval=1d' % (symbol.replace('^', '%5E'), span)))['chart']['result'][0]
     close = r['indicators']['quote'][0]['close']
@@ -66,38 +65,21 @@ def daily(symbol, span):
     return rows
 
 
-def market_score(drawdown, vix5, below):
-    """深度 50 + 恐慌 25 + 普跌 25；75 分以上在 1999 年以来出现过 5 段。"""
-    parts = (50 * clamp(drawdown / .30, 0, 1), 25 * clamp((vix5 - 15) / 25, 0, 1), 25 * clamp(below, 0, 1))
-    return round(sum(parts)), [round(p, 1) for p in parts]
-
-
-def tier(score):
-    return '约五年一遇' if score >= 75 else ('明显下跌' if score >= 50 else '平常')
-
-
 def pick_sectors(rows):
     """过去 12 个月总回报最高的 3 个，且在 200 日均线上方；不够就少给。"""
     return [r for r in sorted(rows, key=lambda r: -r['ret12'])[:3] if r['above200']]
 
 
-def market_and_sectors():
+def strong_sectors():
     with ThreadPoolExecutor(3) as ex:
-        sp, vix, *etf = ex.map(lambda a: daily(*a), [('^GSPC', '5y'), ('^VIX', '2y')] + [(s, '2y') for s, _ in SECTORS])
+        etf = list(ex.map(lambda x: daily(x[0], '2y'), SECTORS))
     rows = []
     for (sym, name), d in zip(SECTORS, etf):
         adj = [x[2] for x in d]
         rows.append({'code': sym, 'name': name, 'ret12': round((adj[-1] / adj[-253] - 1) * 100, 1),
                      'ret6': round((adj[-1] / adj[-127] - 1) * 100, 1), 'above200': adj[-1] > sum(adj[-200:]) / 200})
-    closes = [x[1] for x in sp]
-    dd = 1 - closes[-1] / max(closes)
-    v5 = sum(x[1] for x in vix[-5:]) / 5
-    below = sum(not r['above200'] for r in rows) / len(rows)
-    score, parts = market_score(dd, v5, below)
-    asof = datetime.fromtimestamp(sp[-1][0], timezone.utc).strftime('%Y-%m-%d')
-    return ({'score': score, 'tier': tier(score), 'parts': parts, 'drawdown': round(dd * 100, 1), 'vix5': round(v5, 1),
-             'sectorsBelow': sum(not r['above200'] for r in rows), 'sectorsTotal': len(rows), 'spClose': round(closes[-1], 2), 'date': asof},
-            {'date': asof, 'top': pick_sectors(rows), 'all': sorted(rows, key=lambda r: -r['ret12'])})
+    asof = datetime.fromtimestamp(etf[0][-1][0], timezone.utc).strftime('%Y-%m-%d')
+    return {'date': asof, 'top': pick_sectors(rows), 'all': sorted(rows, key=lambda r: -r['ret12'])}
 
 
 def constituents():
@@ -360,31 +342,65 @@ def update_log(log, chosen, day, series):
 
 
 def level(score):
-    return 75 if score >= 75 else (50 if score >= 50 else 0)
+    return 100 if score >= 100 else 75 if score >= 75 else 50 if score >= 50 else 0
 
 
-def plan_alerts(data, st):
-    """返回 [(标题, 正文, 发送成功后要写入的状态)]。st 会就地处理「回落后重新计数」。"""
-    out, m = [], data['market']
-    now, old = level(m['score']), st.get('level', 0)
-    if now > old:
-        tip = '到了约五年一遇的区间，可以按计划分批考虑。' if now == 75 else '跌得比较明显，还没到约五年一遇，先准备好现金和计划。'
-        out.append(('美股机会分到 %d：%s' % (m['score'], m['tier']), '%s 收盘，标普 500 离五年高点跌 %s%%，VIX 五日均 %s，%d / %d 个板块跌破 200 日线。\n\n%s\n\n[打开机会页](%s)'
-                    % (m['date'], m['drawdown'], m['vix5'], m['sectorsBelow'], m['sectorsTotal'], tip, PAGE), {'level': now}))
-    elif m['score'] < old - REARM:
-        st['level'] = now
+def often(x):
+    return '平常' if x['every'] < 1.5 else '约 %g 年一遇' % (round(x['every'], 1) if x['every'] < 3 else int(x['every']))
+
+
+def history_note(assets, kinds):
+    """这一类资产过去到过五年一遇之后怎么样。"""
+    names, bt, out = {'index': '股票指数', 'us': '美股行业', 'cn': 'A 股行业', 'other': '黄金、美元和国债'}, assets.get('backtest') or {}, []
+    for k in ('index', 'us', 'cn', 'other'):
+        r = (bt.get(k) or {}).get('low75')
+        if k in kinds and r:
+            out.append('- %s：到五年一遇 %d 次，一年后平均 %+d%%（平常 %+d%%），一年内通常还会再跌 %d%%，最差 %d%%。%s'
+                       % (names[k], r['n'], r['y1'], r['usual1'], -r['dip'], -r['worst'], '没有“跌多了就会涨”的规律，只说明位置少见。' if r['y1'] <= r['usual1'] else ''))
+    if 'crypto' in kinds:
+        out.append('- 加密货币：历史只有十来年，“几年一遇”参考性低。')
+    return '\n'.join(out)
+
+
+def asset_table(rows):
+    return '| 名称 | 分数 | 多少见 | 离五年高点 | 现在 | 五年一遇的位置 |\n|---|---|---|---|---|---|\n' + '\n'.join(
+        '| %s | %d | %s | -%s%% | %s | %s |' % (af.label(x), x['score'], often(x), x['down'], x['price'], x['at'][1]) for x in rows)
+
+
+def plan_alerts(data, assets, st):
+    """有新情况就返回 (标题, 正文, 发送成功后要写入的状态)，没有返回 None。一次更新最多一封。st 会就地处理“回落后重新计数”。"""
+    levels, near, titles, body = st.setdefault('levels', {}), [], [], []
+    st.pop('level', None)
+    for x in af.live(assets) if assets else []:
+        now, old = level(x['score']), levels.get(x['id'], 0)
+        if now > old:
+            near.append(x)
+        elif x['score'] < old - REARM:
+            levels[x['id']] = now
+            if not now:
+                del levels[x['id']]
+    if near:
+        near.sort(key=lambda x: -x['score'])
+        hit, close = [af.label(x) for x in near if x['score'] >= 75], [af.label(x) for x in near if x['score'] < 75]
+        titles += (['到五年一遇：' + '、'.join(hit)] if hit else []) + (['接近五年一遇：' + '、'.join(close)] if close else [])
+        body.append(asset_table(near) + '\n\n50 分是三年一遇（接近），75 分是五年一遇，100 分是十年一遇。\n\n过去到过之后：\n' + history_note(assets, {x['kind'] for x in near})
+                    + '\n\n怎么用：接近时只看，弄清为什么跌、现金够不够；到五年一遇再按自己事先写好的预案分批。跌得少见不等于该买。')
     asked = st.setdefault('asked', {})
     codes = {s['code'] for s in (data.get('stocks') or {}).get('list', [])}
     for c in [c for c in asked if c not in codes]:
         del asked[c]
     todo = [s for s in (data.get('stocks') or {}).get('list', []) if not s.get('review') and asked.get(s['code']) != s['reviewWhy']]
     if todo:
-        rows = '\n'.join('| %s | %s | %s | 跌 %s%% | %s%% |' % (s['code'], s['name'], s['reviewWhy'], s['drawdown'], s['fcfYield']) for s in todo)
-        out.append(('个股待核实：' + '、'.join(s['code'] for s in todo), '| 代码 | 公司 | 原因 | 离五年高点 | 现金流收益率 |\n|---|---|---|---|---|\n' + rows
-                    + '\n\n把下面这段发给 Claude：\n\n> 核实股票终端的 ' + '、'.join(s['code'] for s in todo)
-                    + '：最近一次财报有没有下调全年指引？股价为什么跌？最大的风险是什么？结论写进 opportunity-review.json 并发布。\n\n没核实前，页面不会把它们列为推荐。',
-                    {'asked': {s['code']: s['reviewWhy'] for s in todo}}))
-    return out
+        names = '、'.join(s['code'] for s in todo)
+        titles.append('个股待核实：' + names)
+        body.append('| 代码 | 公司 | 原因 | 离五年高点 | 现金流收益率 |\n|---|---|---|---|---|\n'
+                    + '\n'.join('| %s | %s | %s | -%s%% | %s%% |' % (s['code'], s['name'], s['reviewWhy'], s['drawdown'], s['fcfYield']) for s in todo)
+                    + '\n\n把下面这段发给 Claude：\n\n> 核实股票终端的 ' + names
+                    + '：最近一次财报有没有下调全年指引？股价为什么跌？最大的风险是什么？结论写进 opportunity-review.json 并发布。\n\n没核实前，页面不会把它们列为推荐。')
+    if not titles:
+        return None
+    return ('；'.join(titles), '\n\n---\n\n'.join(body) + '\n\n[打开机会页](%s)' % PAGE,
+            {'levels': {x['id']: level(x['score']) for x in near}, 'asked': {s['code']: s['reviewWhy'] for s in todo}})
 
 
 def send_issue(title, body):
@@ -398,19 +414,26 @@ def send_issue(title, body):
         r.read()
 
 
-def monthly(data, today):
-    m = data.get('market') or {}
-    return ('月检提醒 %s' % today.strftime('%Y-%m'), '该做月检了，约 5 分钟：填现价和现金 → 看偏离 → 点“记为已月检”。\n\n美股机会分：%s（%s，%s）\n\n[打开终端](%s)'
-            % (m.get('score', '--'), m.get('tier', '--'), m.get('date', '--'), PAGE))
+def monthly(assets, today):
+    title = '月检提醒 %s' % today.strftime('%Y-%m')
+    body = '该做月检了，约 5 分钟：填现价和现金 → 看偏离 → 点“记为已月检”。\n\n'
+    if assets:
+        rows = af.live(assets)
+        near = [x for x in rows if x['score'] >= 50]
+        hot = [x for x in rows if x['hot'] >= 75]
+        body += ('接近或到了五年一遇的：%s。\n' % '、'.join('%s %d 分' % (af.label(x), x['score']) for x in sorted(near, key=lambda x: -x['score'])) if near else '没有接近五年一遇的，按月检计划走就行。\n')
+        body += ('涨得少见地急的：%s。\n' % '、'.join(af.label(x) for x in hot) if hot else '') + '\n' + asset_table([x for x in rows if x['group'] == '主要'])
+        body += '\n\n数据到 %s。50 分是三年一遇，75 分是五年一遇。\n\n' % assets['date']
+    return title, body + '[打开终端](%s)' % PAGE
 
 
-def run_alerts(data, send):
+def run_alerts(data, assets, send):
     st = data.setdefault('alerts', {})
-    for title, body, patch in plan_alerts(data, st):
-        send(title, body)            # 先发成功再记状态：宁可偶尔重发，不漏发
-        if 'level' in patch:
-            st['level'] = patch['level']
-        st.setdefault('asked', {}).update(patch.get('asked', {}))
+    plan = plan_alerts(data, assets, st)
+    if plan:
+        send(plan[0], plan[1])       # 先发成功再记状态：宁可偶尔重发，不漏发
+        for k, v in plan[2].items():
+            st[k].update(v)
 
 
 def main():
@@ -421,9 +444,14 @@ def main():
     except FileNotFoundError:
         data = {}   # 文件损坏时直接报错退出，不覆盖里面的历史记录
     if '--monthly' in sys.argv:
-        send_issue(*monthly(data, today))
+        try:
+            with open(af.OUT, encoding='utf-8') as f:
+                assets = json.load(f)
+        except Exception:
+            assets = None       # 总览读不到也要提醒月检
+        send_issue(*monthly(assets, today))
         return 0
-    errors, fresh = [], False
+    errors, fresh, assets = [], False, None
     try:
         refresh_prices()
     except Exception as e:
@@ -433,10 +461,15 @@ def main():
     except Exception as e:
         errors.append('欧元汇率：%s' % e)
     try:
-        data['market'], data['sectors'] = market_and_sectors()
+        assets = af.refresh()
+        errors += assets['errors']
+    except Exception as e:
+        errors.append('市场总览：%s' % e)
+    try:
+        data['sectors'] = strong_sectors()
         fresh = True
     except Exception as e:
-        errors.append('大盘与板块：%s' % e)
+        errors.append('板块：%s' % e)
     old = (data.get('stocks') or {}).get('date')
     if '--stocks' in sys.argv or not old or (today - date.fromisoformat(old)).days >= STOCK_DAYS:
         try:
@@ -464,19 +497,20 @@ def main():
                 if code not in cache:
                     cache[code] = [(datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'), c) for t, c, _ in daily(code, '2y')]
                 return cache[code]
-            data['log'] = update_log(data.get('log') or [], picks(data), data['market']['date'], series)
+            data['log'] = update_log(data.get('log') or [], picks(data), data['sectors']['date'], series)
         except Exception as e:
             errors.append('结果记录：%s' % e)
-        if os.environ.get('GITHUB_TOKEN') and os.environ.get('GITHUB_REPOSITORY'):
-            try:
-                run_alerts(data, send_issue)
-            except Exception as e:
-                errors.append('提醒：%s' % e)
+    if os.environ.get('GITHUB_TOKEN') and os.environ.get('GITHUB_REPOSITORY'):
+        try:
+            run_alerts(data, assets, send_issue)
+        except Exception as e:
+            errors.append('提醒：%s' % e)
+    data.pop('market', None)
     data.update(schema=1, generated_at=datetime.now(timezone.utc).isoformat(timespec='seconds'), errors=errors)
     with open(OUT + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(OUT + '.tmp', OUT)
-    print(json.dumps({'errors': errors, 'score': (data.get('market') or {}).get('score'), 'stocks': len((data.get('stocks') or {}).get('list', []))}, ensure_ascii=False))
+    print(json.dumps({'errors': errors, 'near': [x['name'] for x in (assets or {}).get('list', []) if x['score'] >= 50], 'stocks': len((data.get('stocks') or {}).get('list', []))}, ensure_ascii=False))
     return 2 if errors else 0
 
 

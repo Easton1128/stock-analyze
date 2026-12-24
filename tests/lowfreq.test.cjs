@@ -8,7 +8,7 @@ const pos = o => Object.assign({ id: 'x' + Math.random(), market: 'nonA', curren
 function open(positions, lf, opp, px, pxA, settings) {
   const errors = [], calls = [];
   const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/', pretendToBeVisual: true, beforeParse(w) {
-    w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
+    w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (px && px.assets && String(a[0]).includes('assets.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.assets) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
     w.addEventListener('error', e => errors.push(e.message));
     w.localStorage.setItem('pwrt_positions', JSON.stringify(positions));
     if (settings) w.localStorage.setItem('pwrt_settings', JSON.stringify(settings));
@@ -113,13 +113,13 @@ test('机会页：只推荐核实通过的，最多 3 只，其余分开列', as
   const p = open([], undefined, opp({ stocks: { date: today, list } })); await tick(); p.tab('scan');
   assert.equal(p.d.querySelectorAll('#oppStocks .opp-row').length, 3); assert.match(p.t('oppStocks'), /待联网核实：NEW、OLD/); assert.match(p.t('oppStocks'), /核实没过（1）/);
   assert.equal(p.d.querySelectorAll('#oppStocks a').length, 3); assert.match(p.t('oppStocks'), /指引<b>下调<\/b>/);
-  assert.match(p.d.querySelector('.opp-mini').textContent, /23 \/ 100.*现在不是约五年一遇/); assert.match(p.t('oppSectors'), /甲 SEA12 个月 \+40\.0%/);
+  assert.match(p.d.querySelector('.opp-mini').textContent, /市场总览没读到/); assert.match(p.t('oppSectors'), /甲 SEA12 个月 \+40\.0%/);
   assert.deepEqual(p.errors, []); assert.doesNotMatch(p.d.body.textContent, /海贼/);
 });
 test('机会页：读不到、过期、没有候选都说清楚', async () => {
   const a = open([]); await tick(); assert.match(a.t('oppStocks'), /没读到数据/);
-  const o = opp(); o.market.date = day(-10); o.sectors.top = []; const b = open([], undefined, o); await tick();
-  assert.match(b.t('oppWarn'), /数据停在/); assert.match(b.t('oppSectors'), /空着就是结论/); assert.match(b.t('oppStocks'), /没有通过核实的个股/);
+  const o = opp(); o.sectors.date = day(-10); o.sectors.top = []; const b = open([], undefined, o); await tick();
+  assert.match(b.t('oppSectors'), /板块数据停在.*空着就是结论/); assert.match(b.t('oppStocks'), /没有通过核实的个股/);
 });
 test('批量筛选去掉旧模式后仍能算盈亏比', () => {
   const p = open([]); p.tab('scan'); p.set('scan_input', '300570 100 90 150\n688629 100 90 110'); p.click('btnScan');
@@ -349,4 +349,26 @@ test('年度盈亏：按买卖当天汇率折欧元，周末用前一天，买�
   // AAA：卖 1100-1=1099 美元 /1；买 (1000+2)/1.25=801.6 → +297.40；BBB：799-801.6=-2.60；A 股：1099/7-1002/8
   assert.match(t, /AAA 10 股 \+€297\.40/); assert.match(t, /BBB 10 股 -€2\.60 · 两个月内买过同一只/); assert.match(t, /CCC 10 股 -€2\.60(?! · )/, '超过两个月不标'); assert.match(t, /1 笔亏损（合计 -€2\.60）/); assert.match(t, /A 股 1 笔 \+€31\.75/); assert.match(t, /1 笔算不了/);
   let copied = ''; Object.defineProperty(p.w.navigator, 'clipboard', { value: { writeText: s => { copied = s; return Promise.resolve(); } } }); p.click('btnTaxCopy'); await tick(); const L = copied.split('\r\n'); assert.equal(L.length, 6); assert.match(L[5], /合计 Total.*323\.95/); assert.deepEqual(p.errors, []);
+});
+
+// ---------- 市场总览和预案 ----------
+const asset = o => Object.assign({ id: 'X', name: '甲', group: '主要', kind: 'index', date: today, price: 100, years: 30, down: 20, score: 10, every: 1, at: [80, 60, 50], atDown: [36, 52, 60], week: 9, month: 8, seen: '2008–09', above: 1, hot: 0, hotEvery: 1, hotAt: [10, 20, 30], ret1y: -5, line: Array(60).fill(90).concat(80) }, o);
+const past = { index: { low75: { n: 14, y1: 12, usual1: 9, dip: -19, worst: -65 } }, other: { low75: { n: 11, y1: -2, usual1: 2, dip: -2, worst: -29 } } };
+const board = (...list) => ({ schema: 1, date: today, errors: [], backtest: past, list });
+test('市场总览：一句话结论、到位价格、过期和历史短都说清楚', async () => {
+  const p = open([], rules({ cash: 2000 }), null, { assets: board(asset({ score: 80, every: 6.2, price: 55 }), asset({ id: 'G', name: '黄金', kind: 'other', score: 67, every: 4 }), asset({ id: 'B', name: '比特币', kind: 'crypto', years: 12 }), asset({ id: 'O', name: '旧', score: 99, date: day(-20) }), asset({ id: 'U', name: '房地产<b>', group: 'A 股行业', kind: 'cn', score: 55, hot: 0 }), asset({ id: 'H', name: '能源', group: '美股行业', kind: 'us', hot: 80, every: 1 })) }); await tick();
+  const mini = p.d.querySelector('#screen-lowfreq .opp-mini').textContent; assert.match(mini, /到了五年一遇：甲 80。接近的有 2 项：黄金 67、A 股房地产<b> 55。照你的预案分批.*涨得少见地急：美股能源/); assert.doesNotMatch(mini, /旧/);
+  p.tab('scan'); const m = p.t('asMain'); assert.match(m, /甲约 6 年一遇80/); assert.match(m, /五年一遇60已到十年一遇50\.00还差 9%|五年一遇60\.00已到十年一遇50\.00还差 9%/); assert.match(m, /黄金.*没有“跌多了就会涨”的规律/); assert.match(m, /历史短，参考性低/); assert.match(m, /旧停在/);
+  assert.match(p.t('asCnHead'), /1 个 · 1 个接近或到了，最高 房地产<b> 55/); assert.match(p.t('asUsHead'), /都不到 50 分/); assert.match(p.t('asPast'), /股票指数14\+12%\+9%-19%-65%/);
+  assert.match(p.t('asPlanNow'), /预案还没写/); p.set('as_p50', '30'); p.set('as_p75', '20'); p.click('btnAsPlan'); assert.equal((p.lf().plan || { pct: [null] }).pct[0], null, '越高分比例越小，不收');
+  p.set('as_p50', '0'); p.set('as_p75', '40'); p.set('as_note', '只买 <宽基>'); p.click('btnAsPlan'); assert.deepEqual(p.lf().plan, { pct: [0, 40, null], note: '只买 <宽基>' });
+  assert.match(p.t('asPlanNow'), /甲 80 分：按预案最多用现金的 40%（约 \$800）黄金 67 分：按预案不动.*你写过：只买 <宽基>/); assert.deepEqual(p.errors, []);
+});
+test('市场总览：都平常时说清楚不用动，读不到时提示', async () => {
+  const p = open([], rules(), null, { assets: board(asset(), asset({ id: 'Y', name: '乙' })) }); await tick(); p.tab('scan'); assert.match(p.t('asHead'), /没有到五年一遇的。也没有接近的。按月检计划走就行/); assert.equal(p.t('asPlanNow'), '');
+  const q = open([], rules()); await tick(); q.tab('scan'); assert.match(q.t('asHead'), /没读到/);
+});
+test('每张卡片都在自己的页面里，不会露到别的页', () => {
+  const p = open([], rules()); const stray = [...p.d.querySelectorAll('.card')].filter(c => !c.closest('.screen')).map(c => c.textContent.trim().slice(0, 20)); assert.deepEqual(stray, []);
+  assert.equal(new Set([...p.d.querySelectorAll('.screen')].map(x => x.parentNode)).size, 1); const ids = [...p.d.querySelectorAll('[id]')].map(x => x.id); assert.equal(new Set(ids).size, ids.length, '编号重复');
 });

@@ -1,7 +1,9 @@
 """机会抓取规则离线测试（虚构数据）。运行：python -m unittest discover tests"""
 import os, sys, unittest
 from datetime import date, timedelta
+from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import assets_fetch as a
 import market_fetch as m
 import opportunity_fetch as o
 
@@ -15,12 +17,6 @@ def fin(**k):
 
 
 class Rules(unittest.TestCase):
-    def test_score(self):
-        self.assertEqual(o.market_score(.30, 40, 1)[0], 100)
-        self.assertEqual(o.market_score(.60, 90, 1)[0], 100)
-        self.assertEqual(o.market_score(0, 12, 0)[0], 0)
-        self.assertEqual([o.tier(x) for x in (49, 50, 74, 75)], ['平常', '明显下跌', '明显下跌', '约五年一遇'])
-
     def test_sectors(self):
         rows = [{'code': c, 'ret12': r, 'above200': a} for c, r, a in (('A', 5, True), ('B', 9, False), ('C', 7, True), ('D', 1, True))]
         self.assertEqual([r['code'] for r in o.pick_sectors(rows)], ['C', 'A'])   # 不拿第四名凑数
@@ -80,39 +76,56 @@ class Log(unittest.TestCase):
         self.assertEqual((e['ret'], e['done'], bool(e['note'])), (-5, False, True))
 
 
-def snap(score, *stocks):
-    return {'market': {'score': score, 'tier': 't', 'date': 'd', 'drawdown': 1, 'vix5': 1, 'sectorsBelow': 1, 'sectorsTotal': 11},
-            'stocks': {'list': [{'code': c, 'name': c, 'drawdown': 40, 'fcfYield': 6, 'review': None, 'reviewWhy': w} for c, w in stocks]}}
+def snap(*stocks):
+    return {'stocks': {'list': [{'code': c, 'name': c, 'drawdown': 40, 'fcfYield': 6, 'review': None, 'reviewWhy': w} for c, w in stocks]}}
+
+
+def board(**scores):
+    row = {'every': 3.2, 'down': 30.1, 'price': 100, 'at': [80, 70, 60], 'hot': 0, 'group': '主要', 'kind': 'index', 'date': '2026-12-23'}
+    return {'date': '2026-12-23', 'backtest': {'index': {'low75': {'n': 14, 'y1': 12, 'usual1': 9, 'dip': -19, 'worst': -65}}},
+            'list': [{**row, 'id': k, 'name': k, 'score': v} if not isinstance(v, dict) else {**row, 'id': k, 'name': k, **v} for k, v in scores.items()]}
 
 
 class Alerts(unittest.TestCase):
     def run_scores(self, scores):
         st, sent = {}, []
         for x in scores:
-            o.run_alerts({**snap(x), 'alerts': st}, lambda t, b: sent.append(x))
+            o.run_alerts({'alerts': st}, board(X=x), lambda t, b: sent.append(x))
         return sent
 
     def test_score(self):
         self.assertEqual(self.run_scores([23, 49]), [])
         self.assertEqual(self.run_scores([49, 51, 52, 45, 55, 76, 80, 60, 77]), [51, 76])   # 在线附近来回不重复发
         self.assertEqual(self.run_scores([80, 20, 60]), [80, 60])                            # 回落够多后重新计数
+        self.assertEqual(self.run_scores([76, 100, 90, 100]), [76, 100])                     # 到十年一遇再发一次
 
     def test_stock(self):
         st, sent = {}, []
         send = lambda t, b: sent.append((t, b))
-        for s in (snap(20, ('A', '新入围')), snap(20, ('A', '新入围')), snap(20, ('A', '2027-02-10 出了新财报')), snap(20), snap(20, ('A', '新入围'))):
-            o.run_alerts({**s, 'alerts': st}, send)
+        for s in (snap(('A', '新入围')), snap(('A', '新入围')), snap(('A', '2027-02-10 出了新财报')), snap(), snap(('A', '新入围'))):
+            o.run_alerts({**s, 'alerts': st}, None, send)
         self.assertEqual([t for t, _ in sent], ['个股待核实：A'] * 3)
         self.assertIn('有没有下调全年指引', sent[0][1])
 
     def test_failed_send_retries(self):
         st = {}
         with self.assertRaises(OSError):
-            o.run_alerts({**snap(80), 'alerts': st}, lambda t, b: (_ for _ in ()).throw(OSError()))
-        self.assertEqual(len(o.plan_alerts(snap(80), st)), 1)
+            o.run_alerts({'alerts': st}, board(X=80), lambda t, b: (_ for _ in ()).throw(OSError()))
+        self.assertTrue(o.plan_alerts({}, board(X=80), st))
+
+    def test_one_mail(self):
+        b, st = board(甲=80, 乙=55, 丙=10, 丁={'score': 90, 'date': '2026-11-01'}, 戊={'score': 60, 'kind': 'cn'}), {}
+        title, body, patch = o.plan_alerts(snap(('A', '新入围')), b, st)
+        self.assertEqual(title, '到五年一遇：甲；接近五年一遇：A 股戊、乙；个股待核实：A')      # 数据过期的丁不提醒
+        self.assertIn('一年后平均 +12%（平常 +9%），一年内通常还会再跌 19%，最差 65%', body)
+        self.assertEqual(patch['levels'], {'甲': 75, '乙': 50, '戊': 50})
 
     def test_monthly(self):
-        self.assertEqual(o.monthly(snap(23), date(2027, 1, 1))[0], '月检提醒 2027-01')
+        title, body = o.monthly(board(甲=80, 乙=10), date(2027, 1, 1))
+        self.assertEqual(title, '月检提醒 2027-01')
+        self.assertIn('接近或到了五年一遇的：甲 80 分。', body)
+        self.assertIn('没有接近五年一遇的', o.monthly(board(乙=10), date(2027, 1, 1))[1])
+        self.assertIn('打开终端', o.monthly(None, date(2027, 1, 1))[1])
 
     def test_latest_closes(self):
         day = 1798036200   # 2026-12-23
@@ -145,6 +158,71 @@ class Alerts(unittest.TestCase):
         row = lambda c, d, v: 'x,%s,%s,%s\n' % (c, d, v)
         text = head + ''.join(row(c, '2026-12-22', v) for c, v in (('USD', 1.05), ('CNY', 7.6), ('KRW', 1500))) + row('USD', '2026-12-23', 1.06)
         self.assertEqual(o.merge_fx({'2026-12-21': [1, 7, 1400]}, text), {'2026-12-21': [1, 7, 1400], '2026-12-22': [1.05, 7.6, 1500.0]})   # 缺币种的日子不收
+
+
+def path(*legs, start=date(2000, 1, 3)):
+    """按 [(天数, 终点价)] 连成折线，生成每个工作日的收盘价。"""
+    out, day, price = [], start, 100.0
+    for days, end in legs:
+        base = price
+        for i in range(days):
+            price = base + (end - base) * (i + 1) / days
+            day += timedelta(days=1)
+            if day.weekday() < 5:
+                out.append((day.isoformat(), price))
+    return out
+
+
+class Assets(unittest.TestCase):
+    def test_ruler(self):
+        ext = [.5, .4, .3, .2, .1, .1, .1, .1, .1, .1]          # 十年，每年最深的一次
+        self.assertEqual([round(a.level_at(ext, y), 3) for y in (3, 5, 10)], [.267, .4, .5])
+        self.assertEqual([a.every(x, ext) for x in (0, .05, .4, .6)], [0, 1, 5, 10])
+        self.assertEqual([round(a.score(x, (.2, .4, .5))) for x in (0, .1, .2, .3, .4, .45, .5, .9)], [0, 25, 50, 62, 75, 88, 100, 100])
+
+    def test_rate(self):
+        x = a.rate(path((3650, 200), (200, 100), (400, 220), (3000, 400), (100, 260)))
+        self.assertEqual(x['price'], 260)
+        self.assertAlmostEqual(x['down'], 35, 0)
+        self.assertEqual((x['score'], round(x['every'])), (100, 10))     # 近二十年里只有 2010 年那次更深
+        self.assertEqual(x['seen'], '2010–11、2019–20')
+        self.assertEqual(x['line'][-1], 65)
+        self.assertGreater(x['at'][0], x['at'][1])
+        self.assertGreater(a.rate(path((3650, 100.1), (200, 180)))['hot'], 99)
+
+    def test_long_slump_is_not_rare(self):
+        """连续几年都在低位，每一年都要算一次，不能一直当成少见。"""
+        s = path((2000, 200), (300, 100), (1500, 101))
+        self.assertLess(a.rate(s)['every'], 3)
+
+    def test_build(self):
+        good = path((3650, 200))
+
+        def get(code):
+            if code == 'GC=F':
+                raise OSError('断网')
+            return good[:-1] + [(good[-1][0], 90)] if code == 'TLT' else good
+        old = {'list': [{'id': 'GC=F', 'name': '黄金', 'date': '2009-01-01', 'score': 9}]}
+        d = a.build(old, get)
+        self.assertEqual(len(d['errors']), 2)                        # 断网的，和一天跌掉一半的坏数据
+        self.assertEqual([x['score'] for x in d['list'] if x['id'] == 'GC=F'], [9])
+        self.assertNotIn('GC=F', [x['id'] for x in a.live(d)])
+        self.assertNotIn('TLT', [x['id'] for x in d['list']])
+        with self.assertRaises(RuntimeError):
+            a.build({}, lambda c: [][0])
+
+    def test_spans(self):
+        self.assertEqual(a.spans([2009, 2008, 2020, 2008]), '2008–09、2020')
+
+    def test_cn_history(self):
+        seed = a.cn_seed()
+        self.assertEqual(set(seed), {x[0] for x in a.ASSETS if x[3] == 'cn'} | {'000300'})
+        self.assertTrue(all(len(v) > 5000 for v in seed.values()))
+        with mock.patch.object(a, 'csindex', side_effect=OSError), mock.patch.object(a, 'sina', return_value=[(seed['000300'][-1][0], seed['000300'][-1][1]), ('2099-01-01', 1.0)]):
+            self.assertEqual(a.cn('000300', seed)[-1], ('2099-01-01', 1.0))
+        with mock.patch.object(a, 'csindex', return_value=[(seed['000300'][-1][0], 5.0)]), mock.patch.object(a, 'sina', side_effect=OSError):
+            with self.assertRaises(RuntimeError):
+                a.cn('000300', seed)
 
 
 if __name__ == '__main__':
