@@ -368,8 +368,8 @@ def history_note(assets, kinds):
 
 
 def asset_table(rows):
-    return '| 名称 | 分数 | 多少见 | 离五年高点 | 现在 | 五年一遇的位置 |\n|---|---|---|---|---|---|\n' + '\n'.join(
-        '| %s | %d | %s | -%s%% | %s | %s |' % (af.label(x), x['score'], often(x), x['down'], x['price'], x['at'][1]) for x in rows)
+    return '| 名称 | 分数 | 按欧元算 | 多少见 | 离五年高点 | 现在 | 五年一遇的位置 |\n|---|---|---|---|---|---|---|\n' + '\n'.join(
+        '| %s | %d | %s | %s | -%s%% | %s | %s |' % (af.label(x), x['score'], x['eur']['score'] if x.get('eur') else '—', often(x), x['down'], x['price'], x['at'][1]) for x in rows)
 
 
 def fund_note(assets, rows):
@@ -400,7 +400,7 @@ def plan_alerts(data, assets, st):
         near.sort(key=lambda x: -x['score'])
         hit, close = [af.label(x) for x in near if x['score'] >= 75], [af.label(x) for x in near if x['score'] < 75]
         titles += (['到五年一遇：' + '、'.join(hit)] if hit else []) + (['接近五年一遇：' + '、'.join(close)] if close else [])
-        body.append(asset_table(near) + '\n\n50 分是三年一遇（接近），75 分是五年一遇，100 分是十年一遇。\n\n过去到过之后：\n' + history_note(assets, {x['kind'] for x in near}) + fund_note(assets, near)
+        body.append(asset_table(near) + '\n\n50 分是三年一遇（接近），75 分是五年一遇，100 分是十年一遇。提醒按美元分数；欧元分数低一截，说明一部分跌幅被美元升值抵掉了。\n\n过去到过之后：\n' + history_note(assets, {x['kind'] for x in near}) + fund_note(assets, near)
                     + '\n\n怎么用：接近时只看，弄清为什么跌、现金够不够；到五年一遇再按自己事先写好的预案分批。跌得少见不等于该买。')
     asked = st.setdefault('asked', {})
     codes = {s['code'] for s in (data.get('stocks') or {}).get('list', [])}
@@ -433,7 +433,7 @@ def send_issue(title, body):
 
 def monthly(assets, today, status=''):
     title = '月检提醒 %s' % today.strftime('%Y-%m')
-    body = '该做月检了，约 5 分钟：填现价和现金 → 看偏离 → 点“记为已月检”。\n\n'
+    body = '该做月检了，约 5 分钟：填现价和现金 → 看偏离 → 点“记为已月检” → 点“保存备份”，发到微信文件传输助手存好。\n\n数据只在你的手机里。iPhone 请从桌面图标打开：在 Safari 网页里用，约一周不打开就可能被系统清掉。\n\n'
     if assets:
         rows = af.live(assets)
         near = [x for x in rows if x['score'] >= 50]

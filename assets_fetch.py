@@ -8,10 +8,12 @@
     python assets_fetch.py              只更新 data/assets.json
     python assets_fetch.py --backtest   重做回测，写 data/assets-backtest.json
 """
-import bisect, csv, json, math, os, sys, time
+import bisect, csv, io, json, math, os, sys, time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+
+from urllib.request import Request, urlopen
 
 import market_fetch as mf
 
@@ -36,6 +38,9 @@ ASSETS = [
 
 
 # ---------- 尺子 ----------
+NOT_USD = {a[0] for a in ASSETS if a[3] == 'cn'} | {'000300', '^HSI', 'DX-Y.NYB'}     # 这些不是美元价格，不折欧元
+
+
 def drawdowns(rows, days=1826):
     """rows = [(日序号, 收盘)]，返回每天比近五年最高点低多少。"""
     q, out = deque(), []
@@ -161,6 +166,35 @@ def yahoo(code):
     return sorted(out.items())
 
 
+def eurusd():
+    """欧洲央行 1999 年起的每日参考汇率：1 欧元 = 多少美元。"""
+    url = 'https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?detail=dataonly&format=csvdata'
+    for i in range(2):
+        try:
+            with urlopen(Request(url, headers={'User-Agent': mf.UA}), timeout=40) as r:
+                rows = [(x['TIME_PERIOD'], float(x['OBS_VALUE'])) for x in csv.DictReader(io.StringIO(r.read().decode('utf-8'))) if x['OBS_VALUE']]
+            if len(rows) < 7000:
+                raise RuntimeError('只有 %d 天' % len(rows))
+            return sorted(rows)
+        except Exception as e:
+            err = e
+            time.sleep(1.5)
+    raise err
+
+
+def in_euro(series, fx):
+    """美元价格折成欧元，用当天或之前最近一天的汇率。"""
+    days = [d for d, _ in fx]
+    if (date.fromisoformat(series[-1][0]) - date.fromisoformat(days[-1])).days > 7:
+        raise RuntimeError('汇率停在 ' + days[-1])
+    return [(d, v / fx[bisect.bisect_right(days, d) - 1][1]) for d, v in series if d >= days[0]]
+
+
+def euro_row(series, fx):
+    x = rate(in_euro(series, fx))
+    return {k: x[k] for k in ('score', 'down', 'ret1y', 'years')}
+
+
 def cn_seed():
     with open(CN, encoding='utf-8') as f:
         rows = list(csv.reader(f))
@@ -229,8 +263,15 @@ def add_log(assets, rows):
                                              'usual': bt.get('usual1'), 'asof': x['date'], 'ret': 0, 'dip': 0, 'done': False})
 
 
-def build(old, get=None):
+def build(old, get=None, fx=None):
     seed, log = cn_seed() if get is None else {}, old.get('log') or []
+
+    fx_error = []
+    if get is None:
+        try:
+            fx = eurusd()
+        except Exception as e:
+            fx_error = ['欧元口径：%s' % e]
 
     def one(a):
         code, name, group, kind = a
@@ -240,6 +281,8 @@ def build(old, get=None):
                 if jump(s, kind):
                     raise RuntimeError('最后一天涨跌超过 25%')
                 row = dict(rate(s), id=code, name=name, group=group, kind=kind)
+                if fx and code not in NOT_USD:
+                    row['eur'] = euro_row(s, fx)
                 for e in log:
                     if e['id'] == code:
                         track(e, s)
@@ -259,7 +302,7 @@ def build(old, get=None):
                 out.append(row)
     if len(errors) > len(ASSETS) / 2:
         raise RuntimeError('大半没取到：' + '；'.join(errors[:3]))
-    return {'schema': 1, 'date': max(x['date'] for x in out), 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'errors': errors, 'log': log, 'list': out}
+    return {'schema': 1, 'date': max(x['date'] for x in out), 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'errors': errors + fx_error, 'log': log, 'list': out}
 
 
 def live(assets, days=7):

@@ -160,6 +160,9 @@ class Alerts(unittest.TestCase):
         title, body = o.monthly(board(甲=80, 乙=10), date(2027, 1, 1))
         self.assertEqual(title, '月检提醒 2027-01')
         self.assertIn('接近或到了五年一遇的：甲 80 分。', body)
+        self.assertIn('点“保存备份”', body)
+        self.assertIn('| 甲 | 80 | 41 |', o.asset_table([dict(board(甲=80)['list'][0], eur={'score': 41})]))
+        self.assertIn('| 甲 | 80 | — |', body)
         self.assertIn('没有接近五年一遇的', o.monthly(board(乙=10), date(2027, 1, 1))[1])
         self.assertIn('打开终端', o.monthly(None, date(2027, 1, 1))[1])
         self.assertIn('系统状态：正常\n\n[打开终端]', o.monthly(None, date(2027, 1, 1), '系统状态：正常')[1])
@@ -269,6 +272,18 @@ class Assets(unittest.TestCase):
         """连续几年都在低位，每一年都要算一次，不能一直当成少见。"""
         s = path((2000, 200), (300, 100), (1500, 101))
         self.assertLess(a.rate(s)['every'], 3)
+
+    def test_euro(self):
+        usd = path((3650, 200))
+        fx = [(d, 1 if i < len(usd) // 2 else .5) for i, (d, _) in enumerate(usd)]       # 美元涨了一倍，欧元价格也翻倍
+        self.assertEqual(a.in_euro(usd, fx)[-1][1], usd[-1][1] * 2)
+        self.assertEqual(a.in_euro(usd, fx[:-3])[-1][1], usd[-1][1] * 2)         # 缺最近几天就用前一天的
+        with self.assertRaises(RuntimeError):
+            a.in_euro(usd, fx[:-20])
+        d = a.build({}, lambda c: usd, fx)
+        got = {x['id'] for x in d['list'] if 'eur' in x}
+        self.assertTrue({'^GSPC', 'TLT', 'XLK', 'BTC-USD'} <= got and not got & {'000300', '^HSI', 'DX-Y.NYB', '000990'})
+        self.assertNotIn('eur', a.build({}, lambda c: usd)['list'][0])           # 没有汇率也照常打分
 
     def test_build(self):
         good = path((3650, 200))

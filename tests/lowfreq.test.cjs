@@ -5,11 +5,12 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').r
 const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const today = day(0);
 const pos = o => Object.assign({ id: 'x' + Math.random(), market: 'nonA', currency: 'USD', status: 'open', entry: 100, stop: 90, target: 150, shares: 10, openDate: day(-200) }, o);
-function open(positions, lf, opp, px, pxA, settings) {
+function open(positions, lf, opp, px, pxA, settings, storage) {
   const errors = [], calls = [];
   const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/', pretendToBeVisual: true, beforeParse(w) {
     w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (px && px.assets && String(a[0]).includes('assets.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.assets) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
     w.addEventListener('error', e => errors.push(e.message));
+    if (storage) Object.defineProperty(w.navigator, 'storage', { value: storage });
     w.localStorage.setItem('pwrt_positions', JSON.stringify(positions));
     if (settings) w.localStorage.setItem('pwrt_settings', JSON.stringify(settings));
     if (lf) w.localStorage.setItem('pwrt_lowfreq', JSON.stringify(lf));
@@ -368,11 +369,21 @@ test('市场总览：一句话结论、到位价格、过期和历史短都说�
 });
 test('市场总览：列出欧洲对应产品，提醒过的记录后来怎样', async () => {
   const e = o => Object.assign({ id: 'X', name: '甲<b>', date: day(-400), level: 75, score: 78, usual: 9, asof: today, ret: 20, dip: -12, done: true, m3: -5, m6: 3, m12: 20 }, o);
-  const b = Object.assign(board(asset(), asset({ id: 'D', name: '乙', kind: 'cn' }), asset({ id: 'Z', name: '丙' })), { log: [e(), e({ name: '黄金', date: day(-10), ret: 1.5, dip: 0, done: false, m3: undefined, m6: undefined, m12: undefined })], funds: { checked: day(-400), notes: { cn: '没有<i>。' }, list: { X: [{ name: '基金<i>', isin: 'IE1', code: 'AAA', at: 'Xetra', fee: .07, size: 144207, note: '掉期' }] } } });
+  const b = Object.assign(board(asset(), asset({ id: 'D', name: '乙', kind: 'cn' }), asset({ id: 'Z', name: '丙', score: 42, eur: { score: 12, down: 4.5, ret1y: 8.5, years: 24 } })), { log: [e(), e({ name: '黄金', date: day(-10), ret: 1.5, dip: 0, done: false, m3: undefined, m6: undefined, m12: undefined })], funds: { checked: day(-400), notes: { cn: '没有<i>。' }, list: { X: [{ name: '基金<i>', isin: 'IE1', code: 'AAA', at: 'Xetra', fee: .07, size: 144207, note: '掉期' }] } } });
   const p = open([], rules(), null, { assets: b }); await tick(); p.tab('scan'); const m = p.t('asMain');
-  assert.match(m, /基金<i>：Xetra AAA，ISIN IE1，年费 0\.07%，规模约 1,?442 亿欧元（掉期）.*超过一年了，下单前重新核对/); assert.match(m, /没有<i>。/);
+  assert.match(m, /基金<i>：Xetra AAA，ISIN IE1，年费 0\.07%，规模约 1,?442 亿欧元（掉期）.*超过一年了，下单前重新核对/); assert.match(m, /没有<i>。/); assert.equal((m.match(/按欧元算/g) || []).length, 1); assert.match(m, /按欧元算：12 分，离近五年最高点跌 4\.5%，近一年 \+8\.5%。美元升值抵掉了一部分跌幅/);
   assert.equal(p.t('asLogHead'), '提醒过的，后来怎样（2 次）'); assert.match(p.t('asLog'), /满一年的 1 次：平均 \+20\.0%，这类资产平常一年 \+9\.0%.*黄金 78 分\+1\.5%.*甲<b> 78 分\+20\.0%.*最深跌到 -12\.0% · 3 个月 -5\.0% · 6 个月 \+3\.0% · 12 个月 \+20\.0% · 已结束/);
   assert.deepEqual(p.errors, []);
+});
+test('防丢：iPhone 网页里打开时提醒装到桌面，图标打开或没数据时不提示；申请长期保存', async () => {
+  const p = open([pos({ code: 'AAA' })], rules()); p.tab('lowfreq'); assert.equal(p.t('lfRisk'), '', '不是 iPhone 不提示');
+  Object.defineProperty(p.w.navigator, 'standalone', { value: false, configurable: true }); p.tab('scan'); p.tab('lowfreq'); assert.match(p.t('lfRisk'), /可能被系统清掉.*保存备份.*装到手机桌面/);
+  Object.defineProperty(p.w.navigator, 'standalone', { value: true, configurable: true }); p.tab('scan'); p.tab('lowfreq'); assert.equal(p.t('lfRisk'), ''); assert.deepEqual(p.errors, []);
+  for (const [had, gives, want, asks] of [[true, true, /已同意/, 0], [false, true, /已同意/, 1], [false, false, /没有同意/, 1]]) {
+    let n = 0; const storage = { persisted: () => Promise.resolve(had), persist: () => { n++; return Promise.resolve(gives); } };
+    const q = open([pos({ code: 'AAA' })], rules(), null, null, null, null, storage); await tick(); assert.match(q.t('storageKeep'), want); assert.equal(n, asks);
+  }
+  const none = open([], null, null, null, null, null, { persisted: () => { throw new Error('不该问'); }, persist: () => {} }); await tick(); assert.equal(none.t('storageKeep'), ''); assert.deepEqual(none.errors, []);
 });
 test('市场总览：都平常时说清楚不用动，读不到时提示', async () => {
   const p = open([], rules(), null, { assets: board(asset(), asset({ id: 'Y', name: '乙' })) }); await tick(); p.tab('scan'); assert.match(p.t('asHead'), /没有到五年一遇的。也没有接近的。按月检计划走就行/); assert.equal(p.t('asPlanNow'), '');

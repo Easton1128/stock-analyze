@@ -1141,6 +1141,7 @@
   <div class="card">
     <div class="card-title">本机存储状态</div>
     <div class="helper" id="storageBadge" style="font-size:12.5px;">● 检测中…</div>
+    <div class="helper" id="storageKeep"></div>
     <button class="btn secondary" id="btnStorageTest" style="margin-top:10px;">立即测试本机存储是否可用（连测3次）</button>
     <div class="helper" id="storageTestResult" style="margin-top:8px;"></div>
     <button class="btn secondary" id="btnRecoverCloud" style="margin-top:8px;">尝试从Claude历史记录找回数据（仅当前在Claude内打开时有效）</button>
@@ -1693,6 +1694,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
 
 <!-- ============ SCREEN: 月检（低频模式，只算本机数据，不调用 AI） ============ -->
 <div class="screen" id="screen-lowfreq">
+  <div id="lfRisk"></div>
   <div class="card" data-goto="scan" style="cursor:pointer;">
     <div class="card-title">市场总览 <span class="tag">点开看全部 ›</span></div>
     <div class="opp-mini"></div>
@@ -4025,7 +4027,20 @@ setTimeout(function(){
     }, null, 0);
   }
   function backupDone(msg){ lf = lfClean(Object.assign({}, lf, { lastBackup:lfToday() })); lfStore(); renderLfBackup(); toast(msg); }
+  // iPhone 的 Safari 网页：约一周不打开，系统可能清掉本机数据；从桌面图标打开的不受影响
+  function renderLfRisk(){
+    var web = window.navigator.standalone===false && (state.positions.length || lf.saved);
+    document.getElementById('lfRisk').innerHTML = web ? lfAlert('warn', '<b>这里的数据可能被系统清掉。</b>你是在网页里打开的，iPhone 约一周不打开就可能清空。先点下面的“保存备份”，再按“设置 → 装到手机桌面”做，以后从桌面图标打开。') : '';
+  }
+  // 请浏览器长期保存；多数浏览器自动决定，不弹窗
+  function keepStorage(){
+    var s = navigator.storage; if(!(s && s.persist && s.persisted) || !(state.positions.length || lf.saved)) return;
+    s.persisted().then(function(ok){ return ok || s.persist(); }).then(function(ok){
+      document.getElementById('storageKeep').textContent = ok ? '浏览器已同意长期保存这里的数据。' : '浏览器没有同意长期保存，空间不够时可能被清。装到桌面更稳，也要每月备份。';
+    }).catch(function(e){ console.error('长期保存', e); });
+  }
   function renderLfBackup(){
+    renderLfRisk();
     var n = lf.lastBackup ? lfDays(lf.lastBackup, lfToday()) : null, late = n===null || n>lf.interval;
     document.getElementById('lfBackup').innerHTML = late ? lfAlert('warn', n===null ? '还没备份过。清掉浏览器数据，持仓、规则和月检记录就没了。' : '已经 '+n+' 天没备份了。') : '<div class="helper">上次备份：'+lf.lastBackup+(n?'（'+n+' 天前）':'（今天）')+'。</div>';
   }
@@ -6201,6 +6216,10 @@ setTimeout(function(){
       return '<br>'+reEscape(r.name)+'：'+reEscape(r.at)+' '+reEscape(r.code)+'，ISIN '+reEscape(r.isin)+'，年费 '+fmt(r.fee,2)+'%，规模约 '+fmt(r.size/100, r.size<1000?1:0)+' 亿欧元'+(r.note?'（'+reEscape(r.note)+'）':''); }).join('')
       +'<br><small>'+reEscape(f.checked)+' 核对'+(oppStale(f.checked, 365)?'，超过一年了，下单前重新核对':'')+'。只是信息，不是推荐；价格和上面的点位不是同一个数。</small>' : '<br>'+reEscape(n))+'</div>';
   }
+  function asEuro(x){
+    var e = x.eur; if(!e) return '';
+    return '<br><b>按欧元算：'+e.score+' 分</b>，离近五年最高点跌 '+e.down+'%，近一年 '+lfSigned(e.ret1y,1)+'%。'+(x.score-e.score>=10 ? '美元升值抵掉了一部分跌幅，对用欧元的人没那么少见。' : e.score-x.score>=10 ? '美元贬值让欧元跌得更多，对用欧元的人更少见。' : '')+'<small>（只看了 '+e.years+' 年，参考）</small><br>';
+  }
   function asLog(){
     var a = (assets.log||[]).slice().sort(function(x,y){ return x.date<y.date?1:-1; }), done = a.filter(function(e){ return isFinite(e.m12) && isFinite(e.usual) && e.usual!==null; });
     setText('asLogHead', '提醒过的，后来怎样（'+a.length+' 次）');
@@ -6216,7 +6235,7 @@ setTimeout(function(){
     var lv = x.at.map(function(v, i){ return [['接近（三年一遇）','五年一遇','十年一遇'][i], v, x.price<=v ? '已到' : '还差 '+fmt((1-v/x.price)*100,0)+'%']; });
     return '<details class="as-row"><summary><span>'+reEscape(x.name)+'<small>'+(old ? '停在 '+reEscape(x.date.slice(5)) : asOften(x))+(x.hot>=50 && !old ? ' · 偏热' : '')+'</small></span>'
       +'<span class="as-bar'+cls+'"><i style="width:'+Math.max(0,Math.min(100,x.score))+'%"></i><b style="left:50%"></b><b style="left:75%"></b></span><span class="as-score">'+x.score+'</span></summary>'
-      +'<div class="as-info">'+asLine(x.line||[])+'现在 '+asNum(x.price)+'，离近五年最高点跌 '+x.down+'%，近一年 '+lfSigned(x.ret1y,1)+'%。一周前 '+x.week+' 分，一个月前 '+x.month+' 分。'
+      +'<div class="as-info">'+asLine(x.line||[])+'现在 '+asNum(x.price)+'，离近五年最高点跌 '+x.down+'%，近一年 '+lfSigned(x.ret1y,1)+'%。'+asEuro(x)+'一周前 '+x.week+' 分，一个月前 '+x.month+' 分。'
       +'<table class="as-table">'+lv.map(function(r){ return '<tr><td>'+r[0]+'</td><td>'+asNum(r[1])+'</td><td>'+r[2]+'</td></tr>'; }).join('')+'</table>'
       +'过去到过五年一遇的年份：'+reEscape(x.seen||'没有')+'（看了 '+x.years+' 年）。'
       +(x.hot>=50 ? '比近一年均价高 '+x.above+'%，涨得比较急，'+(x.hotEvery>=1.5?'约 '+fmt(x.hotEvery,1)+' 年一遇。':'近期少见。') : '')
@@ -6302,7 +6321,7 @@ setTimeout(function(){
   loadAssets();
   fillPlan();
   loadOpportunity();
-  loadPrices();
+  loadPrices(); keepStorage();
   loadMarketHistoryA();
   loadMarketHistoryUS();
   loadAutoMarketData();
