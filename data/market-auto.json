@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T22:12:49+00:00",
+  "generated_at": "2026-12-24T01:17:56+00:00",
   "markets": {
     "A": {
       "latest": {
@@ -1573,7 +1573,9 @@
     }
   },
   "fetch_errors": {
-    "A": [],
+    "A": [
+      "A: both sources failed — eastmoney: Eastmoney A-share quote kept returning too few rows after 3 attempts (HTTP Error 502: Bad Gateway); likely throttled by the data source for this network, treating as failure rather than committing a skewed score; sina fallback: Sina A-share quote only returned 7 usable rows (expected 3000+)"
+    ],
     "US": []
   }
 }
