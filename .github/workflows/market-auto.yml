@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write   # 连续失败时发一封邮件
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,20 +41,14 @@ jobs:
         id: fetch
         continue-on-error: true
         run: python3 market_fetch.py --market A
+      - name: Record health
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 health.py --job A --fetch ${{ steps.fetch.outcome }}
       - name: Commit A-share snapshot
         if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market-auto.json data/prices-a.json
-          git diff --cached --quiet || git commit -m "chore: update A-share market snapshot"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push
-      - name: Surface fetch failure (after commit is safely pushed)
-        if: steps.fetch.outcome == 'failure'
-        run: |
-          echo "抓取脚本本次报告了错误，已经把 fetch_errors 记录并提交到 data/market-auto.json，前端会显示醒目提醒。这一步只是让本次 workflow 在列表里显示为失败，方便你注意到——具体原因请看上面 'Fetch A-share snapshot' 步骤的日志。"
-          exit 1
+        run: bash .github/push-data.sh "chore: update A-share market snapshot" data/market-auto.json data/prices-a.json data/health.json
 
   fetch-us:
     # [P2修复] 加 needs: fetch-a，强制两个job排队执行，而不是并发同时改同一个data/market-auto.json。
@@ -88,17 +83,11 @@ jobs:
         if: always()
         continue-on-error: true
         run: python3 opportunity_fetch.py ${{ github.event_name == 'workflow_dispatch' && '--stocks' || '' }}
+      - name: Record health   # 连续 3 次没取全才发一封中文邮件，单次失败只留警告
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 health.py --job US --fetch ${{ steps.fetch.outcome }} --opportunity ${{ steps.opportunity.outcome }}
       - name: Commit US snapshot
         if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market-auto.json data/opportunity.json data/prices.json data/fx.json data/assets.json
-          git diff --cached --quiet || git commit -m "chore: update US market snapshot"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push
-      - name: Surface fetch failure (after commit is safely pushed)
-        if: steps.fetch.outcome == 'failure' || steps.opportunity.outcome == 'failure'
-        run: |
-          echo "抓取脚本本次报告了错误，已经把 fetch_errors 记录并提交到 data/market-auto.json，前端会显示醒目提醒。这一步只是让本次 workflow 在列表里显示为失败，方便你注意到——具体原因请看上面 'Fetch US snapshot' 步骤的日志。"
-          exit 1
+        run: bash .github/push-data.sh "chore: update US market snapshot" data/market-auto.json data/opportunity.json data/prices.json data/fx.json data/assets.json data/health.json

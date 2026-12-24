@@ -106,3 +106,10 @@
 - 改页面或脚本后推送，GitHub 自动跑 `tests/`（`.github/workflows/test.yml`）。本地：`python -m unittest discover tests`，`node --test tests/lowfreq.test.cjs`（要装 jsdom）。
 - 手动补跑行情：Actions → Market Auto Snapshot → Run workflow，默认只跑美股和市场总览；A 股要等中国收盘后再选。
 - A 股行情先用新浪，不行再用东方财富。
+
+## 任务失败时
+
+- 每个市场每天跑三次。单次失败只在任务日志里留警告，不发邮件；连续三次没取全才发一封中文邮件，恢复后重新计数（`health.py`，记录在 `data/health.json`）。
+- 月检邮件末尾有“系统状态”：两个市场各更新到哪天、近一个月有几天没取全。超过 4 天没有完整更新会标 ⚠️。
+- Yahoo 偶尔缺一部分股票的当天收盘价：先用它们最近 4 天内的价格，`prices.json` 的 `late` 记下是哪天的，页面显示的也是那一天。
+- 提交数据时如果别的任务刚好也推了，合并后重试，最多 3 次（`.github/push-data.sh`）。

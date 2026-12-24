@@ -150,6 +150,8 @@ test('现价自动预填：不覆盖更晚的手动价，不用过期价，点�
   assert.equal(stored(p)[0].currentPrice, 90, '没保存前不改数据');
   p.click('btnLfDone'); assert.equal(stored(p)[0].currentPrice, 123.45); assert.equal(p.lf().history[0].total, 1234.5 + 770 + 1000); assert.equal(p.t('lfPriceNote'), '');
   const s = open([pos({ code: 'AAA' })], rules(), null, prices({ AAA: 5 }, { date: day(-9) })); await tick(); s.tab('lowfreq'); assert.equal(s.d.querySelector('[data-lfprice="AAA"]').value, '100');
+  const l = open([pos({ code: 'AAA' }), pos({ code: 'BBB' })], rules(), null, prices({ AAA: 5, BBB: 6 }, { late: { BBB: day(-3) } })); await tick(); l.tab('lowfreq'); const lt = l.t('screen-lowfreq');
+  assert.ok(lt.includes('已填 '+today.slice(5)+' 收盘价') && lt.includes('已填 '+day(-3).slice(5)+' 收盘价'));   // 当天价缺了的，标明是哪天的
 });
 const read = (p, text) => { p.tab('portfolio'); p.set('hi_text', text); p.click('btnHiRead'); return p.t('hi_preview'); };
 test('粘贴更新：加仓反推买入价，减仓先买先卖并计入盈亏，没列出的默认不动，可撤销', () => {

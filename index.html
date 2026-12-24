@@ -5263,9 +5263,10 @@ setTimeout(function(){
     if(p.market==='A') return { d:pxDataA, k:String(p.code||'').replace(/\D/g,''), days:12 }; // 长假最多休市十来天
     return lfIsUsd(p) ? { d:pxData, k:String(p.code||'').trim().toUpperCase().replace(/[.\/ ]/g,'-'), days:7 } : { d:null };
   }
-  function pxDay(p){ return pxSrc(p).d.date.slice(5); }
+  function pxDate(p){ var s = pxSrc(p); return (s.d.late||{})[s.k] || s.d.date; }
+  function pxDay(p){ return pxDate(p).slice(5); }
   function pxOf(p){
-    var s = pxSrc(p); if(!s.d || !lfDate(s.d.date) || lfDays(s.d.date, lfToday())>s.days) return null;
+    var s = pxSrc(p); if(!s.d || !lfDate(s.d.date) || lfDays(pxDate(p), lfToday())>s.days) return null;
     var v = Number(s.d.px[s.k]);
     return v>0 ? v : null;
   }
@@ -5422,9 +5423,9 @@ setTimeout(function(){
     Object.keys(map).forEach(function(k){
       var x = map[k], v = pxOf(x.p); out.all++;
       if(!v){ out.noPrice++; return; }
-      if(x.date>=pxData.date){ out.fresh++; return; }
+      if(x.date>=pxDate(x.p)){ out.fresh++; return; }
       var sp = splitAfter(x.p, x.date), r = v*(sp ? sp.f : 1)/(x.cost/x.n); // 卖出后拆过股的，换算回同一口径
-      var a = spyAt(x.date), b = spyAt(pxData.date);
+      var a = spyAt(x.date), b = spyAt(pxDate(x.p));
       out.rows.push({ code:x.code, date:x.date, held:x.held, ret:(r-1)*100, sp:a&&b ? (b/a-1)*100 : null });
     });
     out.rows.sort(function(a,b){ return a.date<b.date?1:-1; });

@@ -18,6 +18,7 @@ from fractions import Fraction
 from urllib.request import Request, urlopen
 
 import assets_fetch as af
+import health
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'data', 'opportunity.json')
@@ -39,6 +40,7 @@ OCF = 'NetCashProvidedByUsedInOperatingActivities'
 CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
 SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
 STOCK_DAYS, REVIEW_DAYS, SPLIT_DAYS = 6, 100, 7
+LATE_DAYS = 4      # 当天价缺了，最多用几天前的收盘价（跨周末和假日）
 HORIZON = {'stock': 365, 'rejected': 365, 'sector': 91}   # 每条记录跟踪多久
 REARM = 20   # 分数从提醒档回落 20 分以上才重新计数，避免在线附近反复发
 PAGE = 'https://easton1128.github.io/stock-analyze/'
@@ -114,6 +116,7 @@ def close_prices(old):
     with ThreadPoolExecutor(8) as ex:
         found = dict(zip(todo, ex.map(split_events, todo)))
     new['splitsAt'] = new['date'] if full else scanned
+    found = {k: [x for x in v if x[0] <= new['late'].get(k, new['date'])] for k, v in found.items()}   # 价格还是拆股前的，先不记这次拆股
     new['splits'] = {k: v for k, v in sorted({**(old.get('splits') or {}), **found}.items()) if v}
     return new
 
@@ -151,10 +154,12 @@ def latest_closes(raw, expected):
         if pts:
             last[code] = (datetime.fromtimestamp(pts[-1][0], timezone.utc).strftime('%Y-%m-%d'), pts[-1][1])
     day = max((d for d, _ in last.values()), default='')
-    px = {k: round(c, 4 if c < 1 else 2) for k, (d, c) in sorted(last.items()) if d == day}   # 停牌、退市的旧价不要
+    ok = lambda d: (date.fromisoformat(day) - date.fromisoformat(d)).days <= LATE_DAYS      # 停牌、退市的旧价不要
+    px = {k: round(c, 4 if c < 1 else 2) for k, (d, c) in sorted(last.items()) if ok(d)}
+    late = {k: d for k, (d, c) in sorted(last.items()) if k in px and d != day}             # Yahoo 有时缺一部分股票的当天价，先用前一天的并记下日期
     if len(px) < .9 * expected:
         raise RuntimeError('只拿到 %d / %d 只' % (len(px), expected))
-    return {'date': day, 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'px': px}
+    return {'date': day, 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'px': px, 'late': late}
 
 
 def refresh_prices():
@@ -414,7 +419,7 @@ def send_issue(title, body):
         r.read()
 
 
-def monthly(assets, today):
+def monthly(assets, today, status=''):
     title = '月检提醒 %s' % today.strftime('%Y-%m')
     body = '该做月检了，约 5 分钟：填现价和现金 → 看偏离 → 点“记为已月检”。\n\n'
     if assets:
@@ -424,7 +429,7 @@ def monthly(assets, today):
         body += ('接近或到了五年一遇的：%s。\n' % '、'.join('%s %d 分' % (af.label(x), x['score']) for x in sorted(near, key=lambda x: -x['score'])) if near else '没有接近五年一遇的，按月检计划走就行。\n')
         body += ('涨得少见地急的：%s。\n' % '、'.join(af.label(x) for x in hot) if hot else '') + '\n' + asset_table([x for x in rows if x['group'] == '主要'])
         body += '\n\n数据到 %s。50 分是三年一遇，75 分是五年一遇。\n\n' % assets['date']
-    return title, body + '[打开终端](%s)' % PAGE
+    return title, body + (status + '\n\n' if status else '') + '[打开终端](%s)' % PAGE
 
 
 def run_alerts(data, assets, send):
@@ -449,7 +454,7 @@ def main():
                 assets = json.load(f)
         except Exception:
             assets = None       # 总览读不到也要提醒月检
-        send_issue(*monthly(assets, today))
+        send_issue(*monthly(assets, today, health.summary(health.load(), today)))
         return 0
     errors, fresh, assets = [], False, None
     try:

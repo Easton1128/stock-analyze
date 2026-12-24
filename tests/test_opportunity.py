@@ -1,9 +1,10 @@
 """机会抓取规则离线测试（虚构数据）。运行：python -m unittest discover tests"""
 import os, sys, unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import assets_fetch as a
+import health
 import market_fetch as m
 import opportunity_fetch as o
 
@@ -126,12 +127,29 @@ class Alerts(unittest.TestCase):
         self.assertIn('接近或到了五年一遇的：甲 80 分。', body)
         self.assertIn('没有接近五年一遇的', o.monthly(board(乙=10), date(2027, 1, 1))[1])
         self.assertIn('打开终端', o.monthly(None, date(2027, 1, 1))[1])
+        self.assertIn('系统状态：正常\n\n[打开终端]', o.monthly(None, date(2027, 1, 1), '系统状态：正常')[1])
+
+    def test_health(self):
+        h, now, mails = {}, datetime(2026, 12, 24, tzinfo=timezone.utc), []
+        for ok in (True, False, False, True, False, False, False, False, False, True, False):
+            m = health.record(h, 'US', ok, '超时', now)
+            mails.append(bool(m))
+            text = m[1] if m else text if len(mails) > 1 else ''
+        self.assertEqual(mails.index(True), 6)      # 连续第 3 次才发，之后不重复
+        self.assertEqual(sum(mails), 1)
+        self.assertIn('上次完全正常：2026-12-24', text)
+        s = health.summary(h, date(2026, 12, 28))
+        self.assertIn('- 美股和市场总览：正常，更新到 2026-12-24，近一个月有 1 天没取全。', s)
+        self.assertIn('⚠️ A 股行情：还没有成功记录', s)
+        self.assertIn('已经 9 天没有完整更新', health.summary(h, date(2027, 1, 2)))
 
     def test_latest_closes(self):
         day = 1798036200   # 2026-12-23
         raw = {'AAA': {'timestamp': [day - 86400, day], 'close': [1, 2.345]}, 'BBB': {'timestamp': [day - 86400, day], 'close': [9, None]}, 'CCC': {'timestamp': None, 'close': None}}
         out = o.latest_closes(raw, 1)
-        self.assertEqual((out['date'], out['px']), ('2026-12-23', {'AAA': 2.35}))   # 停牌和空数据不写
+        self.assertEqual((out['date'], out['px'], out['late']), ('2026-12-23', {'AAA': 2.35, 'BBB': 9}, {'BBB': '2026-12-22'}))   # 当天价缺了用前一天的，注明日期
+        raw['BBB']['timestamp'][0] = day - 6 * 86400
+        self.assertEqual(o.latest_closes(raw, 1)['px'], {'AAA': 2.35})     # 停牌和空数据不写
         with self.assertRaises(RuntimeError):
             o.latest_closes(raw, 3)
 
