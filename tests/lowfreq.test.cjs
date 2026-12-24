@@ -93,7 +93,7 @@ test('首页三种结论', () => {
 test('低频模式下决策中心不再按每日评分喊加减仓', () => {
   const p = open([pos({ code: 'AAA' })], rules({ lastReview: today })); p.tab('cockpit');
   assert.doesNotMatch(p.t('reDecisionActions'), /仓位低于建议|仓位高于建议|先更新市场判断/);
-  for (const id of ['mc-heroCard', 'mc-suggestionList', 'mc-devAlert', 'reDecisionBadge']) assert.ok(p.d.getElementById(id).closest('.lf-hide'), id);
+  for (const id of ['mc-heroCard', 'mc-suggestionList', 'reDecisionBadge']) assert.ok(p.d.getElementById(id).closest('.lf-hide'), id);
 });
 test('月检记录：新增并入现金，同一天重复点只留一条', async () => {
   const p = open([pos({ code: 'AAA' })], rules({ cash: 500, contrib: 200 }), opp()); await tick();
@@ -136,12 +136,14 @@ test('机会页：出新财报的写明原因；战绩按入选以来和标普�
 });
 const stored = p => JSON.parse(p.w.localStorage.getItem('pwrt_positions'));
 const prices = (px, o) => Object.assign({ date: today, generated_at: new Date().toISOString(), px }, o);
-test('低频模式美股仓位系数固定为 1，A股和未设规则时照旧', () => {
-  const calc = (lf, market) => { const p = open([], lf); p.tab('calc'); p.d.getElementById('marketScoreSlider');
+test('建议股数不受每日热度影响，买入提醒里也不再拿热度分当建议仓位', () => {
+  const calc = (lf, market, heat) => { const p = open([], lf, null, null, null, { marketScoreA: heat, marketScoreUS: heat, capitalA: 400000, capitalNonA: 50000, nonACurrency: 'USD', fxUSDCNY: 7.2, riskPct: 1 }); p.tab('calc');
     if (market === 'US') p.d.querySelector('#screen-calc [data-market="nonA"], #screen-calc [data-market="US"]').click();
-    p.set('in_code', 'AAA'); p.set('in_entry', '100'); p.set('in_stop', '90'); p.set('in_target', '150'); p.d.getElementById('in_entry').dispatchEvent(new p.w.Event('input', { bubbles: true })); return p; };
-  assert.match(calc(rules(), 'US').t('r_shares_sub'), /固定为 1/); assert.match(calc(null, 'US').t('r_shares_sub'), /热度系数×0\.85/); assert.match(calc(rules(), 'A').t('r_shares_sub'), /热度系数×0\.85/);
-  assert.match(open([], rules()).t('multiplierNumUS'), /1\.00 固定/);
+    p.set('in_code', 'AAA'); p.set('in_entry', '100'); p.set('in_stop', '90'); p.set('in_target', '150'); p.d.getElementById('in_entry').dispatchEvent(new p.w.Event('input', { bubbles: true })); assert.deepEqual(p.errors, []); return p; };
+  for (const m of ['A', 'US']) for (const lf of [null, rules()]) {
+    const cold = calc(lf, m, 5), hot = calc(lf, m, 95); assert.equal(cold.t('r_shares'), hot.t('r_shares')); assert.match(cold.t('r_shares'), m === 'A' ? /^400 股/ : /^50 份/);
+    assert.match(cold.t('r_shares_sub'), /不受市场热度影响/); assert.doesNotMatch(cold.t('screen-calc'), /评分建议仓位|热度系数/);
+  }
 });
 test('现价自动预填：不覆盖更晚的手动价，不用过期价，点完成时一并保存', async () => {
   const old = '2020-01-01T00:00:00.000Z', later = new Date(Date.now() + 6e4).toISOString();
@@ -271,13 +273,16 @@ test('粘贴并识别：框里空着就读剪贴板，空的、是提示词、�
   clip = null; p.click('btnHiRead'); await tick(); assert.match(toast(), /不让读剪贴板/);
   clip = 'AAA 10 100 110'; p.click('btnHiRead'); await tick(); assert.match(p.t('hi_preview'), /AAA/); assert.deepEqual(stored(p) || [], [], '确认前不写入'); assert.deepEqual(p.errors, []);
 });
-test('低频模式下，美股不再按每日评分劝加减仓；没设规则和 A 股照旧', () => {
-  const list = [pos({ code: 'AAA' }), pos({ code: '600000', market: 'A', currency: 'CNY' })];
-  const gauge = (lf, bucket) => { const p = open(list, lf); p.tab('portfolio'); p.d.querySelector(`#portfolioBucketSeg [data-bucket="${bucket}"]`).click(); assert.deepEqual(p.errors, []); return p.t('gaugeAlert'); };
-  assert.match(gauge(rules(), 'nonA'), /只看“月检”/); assert.doesNotMatch(gauge(rules(), 'nonA'), /加仓或|适度减仓/);
-  assert.match(gauge(null, 'nonA'), /仓位偏离预警/); assert.match(gauge(rules(), 'A'), /仓位偏离预警/);
-  const tips = lf => { const p = open(list, lf, null, null, null, { marketScoreUS: 85, marketScoreA: 85 }); p.tab('cockpit'); return p.t('mc-suggestionList'); };
-  assert.match(tips(null), /美股极度火热/); assert.match(tips(rules()), /A股极度火热/); assert.doesNotMatch(tips(rules()), /美股仓位(过高|偏低)|美股极度(火热|低迷)/);
+test('每日热度不再给买卖和仓位建议：冷热都一样，页面上也没有建议仓位', () => {
+  const list = [pos({ code: 'AAA', sector: '科技' }), pos({ code: '600000', market: 'A', currency: 'CNY', sector: '银行' })];
+  const advice = /建议(总)?仓位|仓位系数|仓位偏离|仓位(过高|偏低|高于|低于)|暂停开仓|可以加仓|可考虑(适当|逐步)?加仓|适度减仓|控制仓位|不追高|暂停新增风险|可分批建仓|保持(低仓位)?观望|极度低迷，/;
+  for (const lf of [null, rules()]) for (const heat of [5, 50, 95]) {
+    const p = open(list, lf, null, null, null, { marketScoreUS: heat, marketScoreA: heat, capitalA: 400000, capitalNonA: 50000, nonACurrency: 'USD', fxUSDCNY: 7.2, riskPct: 1, marketNote: '今日主线：银行。当前新开仓仓位系数×0.50，请结合实时行情自行核实。' });
+    for (const id of ['cockpit', 'portfolio', 'market', 'scan']) { p.tab(id); const s = p.d.getElementById('screen-' + id).cloneNode(true); s.querySelectorAll('script,style').forEach(x => x.remove()); assert.doesNotMatch(s.textContent, advice, id + heat); }
+    p.d.querySelectorAll('#portfolioBucketSeg button').forEach(b => b.click()); p.click('btnSnowScan');
+    assert.match(p.t('mc-heroActionTitle'), /热度只供参考|板块过于集中/); assert.match(p.t('marketNoteText'), /今日主线：银行。$/); assert.deepEqual(p.errors, []);
+  }
+  const busy = open([pos({ code: 'AAA', sector: '科技', shares: 450 })], null, null, null, null, { capitalNonA: 50000, nonACurrency: 'USD', fxUSDCNY: 7.2 }); busy.tab('cockpit'); assert.match(busy.t('mc-heroActionTitle'), /板块过于集中/);
 });
 
 // ---------- 手续费、成交明细导入、年度盈亏 ----------
@@ -362,10 +367,21 @@ test('市场总览：一句话结论、到位价格、过期和历史短都说�
   const p = open([], rules({ cash: 2000 }), null, { assets: board(asset({ score: 80, every: 6.2, price: 55 }), asset({ id: 'G', name: '黄金', kind: 'other', score: 67, every: 4 }), asset({ id: 'B', name: '比特币', kind: 'crypto', years: 12 }), asset({ id: 'O', name: '旧', score: 99, date: day(-20) }), asset({ id: 'U', name: '房地产<b>', group: 'A 股行业', kind: 'cn', score: 55, hot: 0 }), asset({ id: 'H', name: '能源', group: '美股行业', kind: 'us', hot: 80, every: 1 })) }); await tick();
   const mini = p.d.querySelector('#screen-lowfreq .opp-mini').textContent; assert.match(mini, /到了五年一遇：甲 80。接近的有 2 项：黄金 67、A 股房地产<b> 55。照你的预案分批.*涨得少见地急：美股能源/); assert.doesNotMatch(mini, /旧/);
   p.tab('scan'); const m = p.t('asMain'); assert.match(m, /甲约 6 年一遇80/); assert.match(m, /五年一遇60已到十年一遇50\.00还差 9%|五年一遇60\.00已到十年一遇50\.00还差 9%/); assert.match(m, /黄金.*没有“跌多了就会涨”的规律/); assert.match(m, /历史短，参考性低/); assert.match(m, /旧停在/);
-  assert.match(p.t('asCnHead'), /1 个 · 1 个接近或到了，最高 房地产<b> 55/); assert.match(p.t('asUsHead'), /都不到 50 分/); assert.match(p.t('asPast'), /股票指数14\+12%\+9%-19%-65%/);
+  assert.match(p.t('asCnHead'), /1 个 · 1 个接近或到了，最高 房地产<b> 55/); assert.match(p.t('asUsHead'), /都不到 50 分/); assert.match(p.t('asPast'), /纳指 100、恒生14\+12%\+9%-19%-65%/);
   assert.match(p.t('asPlanNow'), /预案还没写/); p.set('as_p50', '30'); p.set('as_p75', '20'); p.click('btnAsPlan'); assert.equal((p.lf().plan || { pct: [null] }).pct[0], null, '越高分比例越小，不收');
   p.set('as_p50', '0'); p.set('as_p75', '40'); p.set('as_note', '只买 <宽基>'); p.click('btnAsPlan'); assert.deepEqual(p.lf().plan, { pct: [0, 40, null], note: '只买 <宽基>' });
   assert.match(p.t('asPlanNow'), /甲 80 分：按预案最多用现金的 40%（约 \$800）黄金 67 分：按预案不动.*你写过：只买 <宽基>/); assert.deepEqual(p.errors, []);
+});
+test('市场总览：标普和沪深 300 用总分，列出每一项，各按自己的线提醒', async () => {
+  const past = o => Object.assign({ since: 2011, n: 5, y1: 10, usual1: 6, y3: 35, usual3: 17, dip: -5, worst: -11, seen: '2011、2016' }, o);
+  const cn = o => asset(Object.assign({ id: '000300', name: '沪深 300', score: 64, near: 65, every: 1, price: 3600, at: [3578, 3256], lines: [{ score: 65, years: 3, price: 3578, past: past() }, { score: 75, years: 4, price: 3256, past: past({ n: 4, y1: 13 }) }], parts: [{ name: '市盈率<b>', now: '13.1 倍', hit: '10.5 倍', score: 38, weight: 30 }] }, o));
+  const us = o => asset(Object.assign({ id: '^GSPC', name: '标普 500', score: 74, near: 75, every: 1, price: 6000, at: [5714, 5714], basis: '2026-12', eur: { score: 60, down: 9, ret1y: 1, years: 27 }, lines: [{ score: 75, years: 8, price: 5714, past: past({ since: 1948, n: 10 }) }], parts: [{ name: '离五年高点跌', now: '19.0%', hit: '20.0%', score: 71, weight: 50 }] }, o));
+  const show = async (...a) => { const p = open([], rules({ cash: 1000, plan: { pct: [10, 20, 30], note: '' } }), null, { assets: board(...a) }); await tick(); p.tab('scan'); assert.deepEqual(p.errors, []); return p; };
+  const p = await show(cn(), us()); assert.match(p.t('asHead'), /没有到五年一遇的。也没有接近的/); assert.equal(p.t('asPlanNow'), '');
+  const m = p.t('asMain'); assert.match(m, /市盈率<b>13\.1 倍10\.5 倍3830%/); assert.match(m, /总分到大约点位离现在65 分（约 3 年一遇）3,?578还差 1%75 分（约 4 年一遇）3,?256还差 10%/); assert.match(m, /2011 年以来到过 65 分 5 次（2011、2016），之后一年平均 \+10%，三年 \+35%；平常是 \+6% 和 \+17%。到线后一年内通常还会再跌 5%，最差 11%/);
+  assert.match(m, /按欧元算：60 分/); assert.match(m, /十年平均盈利用的是 2026-12 的数/); assert.doesNotMatch(m, /美元升值抵掉|只看了 27 年|十年一遇|没有“跌多了就会涨”/);
+  const q = await show(cn({ score: 66, every: 3 }), us({ score: 76, every: 8 })); assert.match(q.t('asHead'), /到了五年一遇：标普 500 76。接近的有 1 项：沪深 300 66/); assert.match(q.t('asMain'), /沪深 300约 3 年一遇66/);
+  assert.match(q.t('asPlanNow'), /标普 500 76 分：按预案最多用现金的 20%.*沪深 300 66 分：按预案最多用现金的 10%/);
 });
 test('市场总览：列出欧洲对应产品，提醒过的记录后来怎样', async () => {
   const e = o => Object.assign({ id: 'X', name: '甲<b>', date: day(-400), level: 75, score: 78, usual: 9, asof: today, ret: 20, dip: -12, done: true, m3: -5, m6: 3, m12: 20 }, o);

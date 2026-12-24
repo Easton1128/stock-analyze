@@ -1,0 +1,7 @@
+{
+ "date": "2026-12",
+ "e10": 193.21,
+ "infl10": 0.0342,
+ "source": "shillerdata.com 的 ie_data.xls，2026-12 那一行",
+ "how": "e10 = P ÷ CAPE（十年平均实际盈利，折成当月物价）；infl10 = Rate GS10 −（1 ÷ CAPE − Excess CAPE Yield），即过去十年平均通胀。每年更新一次。"
+}

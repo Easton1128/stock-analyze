@@ -4,6 +4,7 @@
 低位：比近五年最高点低多少。偏热：比近一年均价高多少。
 从今天往回每 365.25 天算一段，每段取最极端的一天，排好序后第 N/T 名就是“T 年一遇”。
 分数：三年一遇 50（接近），五年一遇 75，十年一遇 100，中间按跌幅比例算。规则、回测和局限见 README。
+标普 500 和沪深 300 不用这把尺子，总分由 market_score.py 算。
 
     python assets_fetch.py              只更新 data/assets.json
     python assets_fetch.py --backtest   重做回测，写 data/assets-backtest.json
@@ -16,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.request import Request, urlopen
 
 import market_fetch as mf
+import market_score as ms
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(ROOT, 'data', 'assets.json')
@@ -254,24 +256,31 @@ def track(e, series):
     e['done'] = days[-1] >= end
 
 
+def level(x):
+    """到了哪一档：100、75，或者“接近”那一档（一般是 50；沪深 300 是 65，标普 500 只有 75）。"""
+    near = x.get('near', 50)
+    return 100 if x['score'] >= 100 else 75 if x['score'] >= 75 else near if x['score'] >= near else 0
+
+
 def add_log(assets, rows):
     """提醒邮件发出后，记下当时的位置和这类资产平常一年涨多少。"""
     for x in rows:
-        line = max(s for s in SCORES if x['score'] >= s)
-        bt = ((assets.get('backtest') or {}).get(x['kind']) or {}).get('low%d' % line) or {}
+        line = level(x)
+        bt = ms.past(x) if x.get('parts') else ((assets.get('backtest') or {}).get(x['kind']) or {}).get('low%d' % line) or {}
         assets.setdefault('log', []).append({'id': x['id'], 'name': label(x), 'kind': x['kind'], 'date': x['date'], 'level': line, 'score': x['score'], 'price': x['price'],
                                              'usual': bt.get('usual1'), 'asof': x['date'], 'ret': 0, 'dip': 0, 'done': False})
 
 
-def build(old, get=None, fx=None):
+def build(old, get=None, fx=None, ex=None):
     seed, log = cn_seed() if get is None else {}, old.get('log') or []
-
-    fx_error = []
+    keep, daily, fx_error = {x['id']: x for x in old.get('list') or []}, {}, []
     if get is None:
         try:
             fx = eurusd()
         except Exception as e:
             fx_error = ['欧元口径：%s' % e]
+        ex, more = ms.extras(keep, yahoo)
+        fx_error += more
 
     def one(a):
         code, name, group, kind = a
@@ -283,6 +292,7 @@ def build(old, get=None, fx=None):
                 row = dict(rate(s), id=code, name=name, group=group, kind=kind)
                 if fx and code not in NOT_USD:
                     row['eur'] = euro_row(s, fx)
+                daily[code] = s
                 for e in log:
                     if e['id'] == code:
                         track(e, s)
@@ -292,9 +302,14 @@ def build(old, get=None, fx=None):
                 if get is None:
                     time.sleep(1.5)
         return None, '%s：%s' % (name, err)
-    keep, out, errors = {x['id']: x for x in old.get('list') or []}, [], []
-    with ThreadPoolExecutor(6) as ex:
-        for a, (row, err) in zip(ASSETS, ex.map(one, ASSETS)):
+    out, errors = [], []
+    with ThreadPoolExecutor(6) as pool:
+        for a, (row, err) in zip(ASSETS, list(pool.map(one, ASSETS))):
+            if row and a[0] in ms.RULES and ex:
+                try:
+                    ms.apply(a[0], row, daily[a[0]], [daily.get(b[0]) for b in ASSETS if b[3] == ms.RULES[a[0]]['kind']], ex)
+                except Exception as e:
+                    err = '%s：%s' % (a[1], e)
             if err:
                 errors.append(err)
                 row = keep.get(a[0])      # 取不到就留上一份，日期是旧的，页面会标出来
@@ -382,7 +397,7 @@ def backtest():
     from multiprocessing import Pool
     seed = cn_seed()
     with ThreadPoolExecutor(6) as ex:
-        jobs = list(ex.map(lambda a: (a[3], seed[a[0]] if a[0] in seed else yahoo(a[0])), [a for a in ASSETS if a[3] != 'crypto']))    # 加密货币历史太短，不回测
+        jobs = list(ex.map(lambda a: (a[3], seed[a[0]] if a[0] in seed else yahoo(a[0])), [a for a in ASSETS if a[3] != 'crypto' and a[0] not in ms.RULES]))    # 加密货币历史太短，不回测；标普和沪深 300 另有打分
     with Pool(6) as p:
         done = p.map(replay, jobs)
     res = {'date': datetime.now(timezone.utc).strftime('%Y-%m-%d')}

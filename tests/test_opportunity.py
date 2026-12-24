@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import assets_fetch as a
+import market_score as ms
 import health
 import market_fetch as m
 import opportunity_fetch as o
@@ -311,6 +312,79 @@ class Assets(unittest.TestCase):
         self.assertNotIn('TLT', [x['id'] for x in d['list']])
         with self.assertRaises(RuntimeError):
             a.build({}, lambda c: [][0])
+
+    def test_market_score(self):
+        self.assertEqual([round(ms.points(x, (0, .13, .2, .3))) for x in (-1, 0, .065, .13, .165, .2, .25, .3, .9)], [0, 0, 25, 50, 62, 75, 88, 100, 100])
+        for code, rule in ms.RULES.items():
+            self.assertEqual(sum(w for _, w, _ in rule['parts']), 100)
+            self.assertEqual([x[2][0] < x[2][1] < x[2][2] < x[2][3] for x in rule['parts']], [True] * len(rule['parts']))
+            self.assertEqual({s for s, _ in rule['lines']}, set(rule['past']))
+        # 2026-12-24 手算核对：股债差 6.11% 得 78、市盈率 13.07 得 38、跌 22.3% 得 37、12 个行业里 7 个得 49
+        cn = {'price': 3930, 'down': .223, 'pe': 13.07, 'bond': .015367, 'sectors': [.45] * 7 + [.1] * 5}
+        vals = ms.measure('000300', cn)
+        self.assertEqual([round(ms.points(x, m)) for x, (_, _, m) in zip(vals, ms.RULES['000300']['parts'])], [78, 38, 37, 49])
+        self.assertEqual(round(ms.total('000300', vals)), 52)
+        at = ms.price_at('000300', cn, 65)
+        self.assertTrue(3500 < at < 3650)
+        self.assertGreaterEqual(ms.total('000300', ms.measure('000300', cn, 1 - (at - 1) / 3930)), 65)
+        self.assertLess(ms.total('000300', ms.measure('000300', cn, 1 - (at + 1) / 3930)), 65)
+
+    def composite(self, old=None, ex=None, skip=()):
+        s = path((3650, 200), (200, 150), start=date(2015, 1, 5))
+        last = s[-1][0]
+        ex = ex or {'tnx': [(last, 5.0)], 'pe': [(last, 10.0)], 'bond': [(last, 2.0)], 'e10': 7.5, 'infl10': .03, 'basis': '2026-12'}
+
+        def get(code):
+            if code in skip:
+                raise OSError('断网')
+            return s
+        with mock.patch.object(a.time, 'sleep'):
+            d = a.build(old or {}, get, [(x, 1.0) for x, _ in s], ex)
+        return {x['id']: x for x in d['list']}, d['errors']
+
+    def test_composite(self):
+        got, errors = self.composite()
+        self.assertEqual(errors, [])
+        us, cn = got['^GSPC'], got['000300']
+        # 都跌 25%：美股 跌幅 88、行业全过 20% 得 100、7.5/150-(5%-3%)=3% 得 50；A 股 股债差 8% 得 100、市盈率 10 得 83、跌幅 42、行业没到 40%
+        self.assertEqual([p['score'] for p in us['parts']], [88, 100, 50])
+        self.assertEqual((us['score'], us['near'], us['every'], us['eur']['score']), (79, 75, 8, 79))
+        self.assertEqual([p['score'] for p in cn['parts']], [100, 83, 42, 0])
+        self.assertEqual((cn['score'], cn['near'], cn['every'], len(cn['at'])), (63, 65, 1, 2))
+        self.assertEqual((a.level(us), a.level(cn), a.level(dict(cn, score=65)), a.level({'score': 50})), (75, 0, 65, 50))
+        self.assertNotIn('parts', got['^NDX'])                      # 其他项目照旧
+        self.assertEqual([p['now'] for p in cn['parts']], ['8.0%', '10.0 倍', '25.0%', '0 个'])
+
+    def test_composite_missing(self):
+        old = {'list': [{'id': '000300', 'name': '沪深 300', 'date': '2009-01-01', 'score': 9, 'parts': []}]}
+        ex = {'tnx': None, 'pe': None, 'bond': [('2020-01-01', 2.0)], 'e10': 7.5, 'infl10': .03, 'basis': '2026-12'}
+        got, errors = self.composite(old, ex)
+        self.assertEqual(errors, ['标普 500：美国国债利率没取到', '沪深 300：市盈率没取到'])
+        self.assertEqual((got['000300']['score'], '^GSPC' in got), (9, False))      # 不拿旧尺子的分数顶替
+        self.assertIn('标普 500：行业只取到 8 个', self.composite(skip=('XLK', 'XLF', 'XLE'))[1])
+
+    def test_extras(self):
+        old = {'000300': {'inputs': {'pe': ['2026-12-23', 13.08], 'bond': ['2026-12-23', 1.52]}}}
+        with mock.patch.object(ms, 'pe_history', side_effect=OSError('断网')), mock.patch.object(ms, 'cn_bond', return_value=[('2026-12-24', 1.53)]):
+            ex, errors = ms.extras(old, lambda c: [('2020-01-01', 1.5), ('2026-12-24', 5.03)], date(2026, 12, 25))
+        self.assertEqual((ex['pe'], ex['bond'], ex['tnx']), ([('2026-12-23', 13.08)], [('2026-12-24', 1.53)], [('2026-12-24', 5.03)]))
+        self.assertEqual(errors, ['沪深 300 市盈率：断网'])
+        with self.assertRaises(RuntimeError):
+            ms.check([('2026-12-24', 503)], .1, 20)
+
+    def test_composite_mail(self):
+        got, _ = self.composite()
+        d = {'date': got['000300']['date'], 'backtest': {}, 'list': [got['^GSPC'], dict(got['000300'], score=66)]}
+        title, body, patch = o.plan_alerts({}, d, {})
+        self.assertEqual((title, patch['levels']), ('到五年一遇：标普 500；接近五年一遇：沪深 300', {'^GSPC': 75, '000300': 65}))
+        self.assertIn('沪深 300 另用一套打分，65 分约 3 年一遇、75 分约 4 年一遇：盈利收益率比国债利率高 8.0%（100 分）', body)
+        self.assertIn('- 沪深 300：2011 年以来到过 5 次，一年后平均 +10%（平常 +6%）', body)
+        self.assertIsNone(o.plan_alerts({}, dict(d, list=[dict(got['^GSPC'], score=74), dict(got['000300'], score=64)]), {}))
+        a.add_log(d, d['list'])
+        self.assertEqual([(e['level'], e['usual']) for e in d['log']], [(75, 9), (65, 6)])
+        text = o.monthly(dict(d, list=[got['^GSPC']]), date(2027, 1, 1))[1]
+        self.assertNotIn('该更新了', text)
+        self.assertIn('美股十年平均盈利停在 2026-12，该更新了', o.monthly(dict(d, list=[got['^GSPC']]), date(2028, 3, 1))[1])
 
     def test_spans(self):
         self.assertEqual(a.spans([2009, 2008, 2020, 2008]), '2008–09、2020')
