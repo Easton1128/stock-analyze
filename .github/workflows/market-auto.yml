@@ -48,7 +48,8 @@ jobs:
         run: python3 health.py --job A --fetch ${{ steps.fetch.outcome }}
       - name: Commit A-share snapshot
         if: always()
-        run: bash .github/push-data.sh "chore: update A-share market snapshot" data/market-auto.json data/prices-a.json data/health.json
+        run: |
+          bash .github/push-data.sh "chore: update A-share market snapshot" data/market-auto.json data/prices-a.json data/health.json
 
   fetch-us:
     # [P2修复] 加 needs: fetch-a，强制两个job排队执行，而不是并发同时改同一个data/market-auto.json。
@@ -90,4 +91,5 @@ jobs:
         run: python3 health.py --job US --fetch ${{ steps.fetch.outcome }} --opportunity ${{ steps.opportunity.outcome }}
       - name: Commit US snapshot
         if: always()
-        run: bash .github/push-data.sh "chore: update US market snapshot" data/market-auto.json data/opportunity.json data/prices.json data/fx.json data/assets.json data/health.json
+        run: |
+          bash .github/push-data.sh "chore: update US market snapshot" data/market-auto.json data/opportunity.json data/prices.json data/fx.json data/assets.json data/health.json

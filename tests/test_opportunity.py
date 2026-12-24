@@ -129,6 +129,19 @@ class Alerts(unittest.TestCase):
         self.assertIn('打开终端', o.monthly(None, date(2027, 1, 1))[1])
         self.assertIn('系统状态：正常\n\n[打开终端]', o.monthly(None, date(2027, 1, 1), '系统状态：正常')[1])
 
+    def test_workflows(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('没装 pyyaml')
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.github', 'workflows')
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                w = yaml.safe_load(f)       # 写错一处，整套定时任务都不会跑
+            for job in w['jobs'].values():
+                for step in job['steps']:
+                    self.assertTrue(isinstance(step.get('run', ''), str) and ('run' in step) != ('uses' in step), (name, step))
+
     def test_health(self):
         h, now, mails = {}, datetime(2026, 12, 24, tzinfo=timezone.utc), []
         for ok in (True, False, False, True, False, False, False, False, False, True, False):
