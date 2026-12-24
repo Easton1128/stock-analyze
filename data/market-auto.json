@@ -1608,9 +1608,7 @@
     }
   },
   "fetch_errors": {
-    "A": [
-      "A: both sources failed — eastmoney: Eastmoney A-share quote kept returning too few rows after 3 attempts (HTTP Error 502: Bad Gateway); likely throttled by the data source for this network, treating as failure rather than committing a skewed score; sina fallback: Sina A-share quote only returned 7 usable rows (expected 3000+)"
-    ],
+    "A": [],
     "US": []
   }
 }

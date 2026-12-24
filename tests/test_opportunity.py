@@ -153,6 +153,15 @@ class Alerts(unittest.TestCase):
         self.assertEqual(d, {'date': '2026-12-23', 'px': {'300001': 20, '510300': 4.8, '600000': 9.1},   # 停牌没价的、没代码的不收
                              'splits': {'300001': [['2025-06-01', 2.0, 1], ['2026-06-01', 1.4, 1]]}})   # 还没到除权日的、名单外的不收
 
+    def test_a_universe(self):
+        page = lambda url, p, headers=None: {'data': {'total': 3150, 'diff': [{'f12': '%06d' % (p['pn'] * 100 + i), 'f2': 5, 'f3': 1, 'f6': 9} for i in range(100 if p['pn'] < 32 else 50)]}}
+        with mock.patch.object(m, 'sina_stocks', return_value=[{'symbol': 'sh600000', 'trade': '8.1', 'changepercent': 1, 'amount': 5}] * 3000 + [{'symbol': 'sz1', 'trade': '0'}]):
+            rows, name = m.fetch_a_universe()
+            self.assertEqual((len(rows), rows[0]['code'], rows[0]['price'], name), (3000, '600000', 8.1, 'sina-public'))
+        with mock.patch.object(m, 'sina_stocks', side_effect=OSError), mock.patch.object(m, 'get_json', side_effect=page), mock.patch.object(m.time, 'sleep'):
+            rows, name = m.fetch_a_universe()
+            self.assertEqual((len(rows), name), (3150, 'eastmoney-public-fallback'))
+
     def test_fx(self):
         head = 'KEY,CURRENCY,TIME_PERIOD,OBS_VALUE\n'
         row = lambda c, d, v: 'x,%s,%s,%s\n' % (c, d, v)

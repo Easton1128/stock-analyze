@@ -774,6 +774,39 @@
         </div>
       </div>
 
+      <div class="row3">
+        <div class="field">
+          <label>预期买入价</label>
+          <input type="number" id="in_entry" placeholder="0.00" inputmode="decimal">
+        </div>
+        <div class="field">
+          <label>止损价</label>
+          <input type="number" id="in_stop" placeholder="0.00" inputmode="decimal">
+        </div>
+        <div class="field">
+          <label>止盈价</label>
+          <input type="number" id="in_target" placeholder="0.00" inputmode="decimal">
+        </div>
+      </div>
+      <div class="field">
+        <label>买入日期</label>
+        <input type="date" id="in_openDate">
+      </div>
+
+      <div class="field">
+        <label>购买股数 <span class="unit" id="shareHint">留空则按风险预算自动建议</span></label>
+        <input type="number" id="in_shares" placeholder="自动建议" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label>手续费 <span class="unit">这笔一共多少，没有就留空</span></label>
+        <input type="number" id="in_fee" placeholder="0" min="0" step="any" inputmode="decimal">
+      </div>
+
+      <details id="buyMore" style="margin-bottom:12px;"><summary class="as-more">更多，都可以不填：实际成交价、关联度、β 值</summary>
+      <div class="field">
+        <label>实际买入价 <span class="unit">留空=按预期价成交，无滑点</span></label>
+        <input type="number" id="in_actualEntry" placeholder="留空默认等于预期买入价" inputmode="decimal">
+      </div>
       <div class="row2">
         <div class="field">
           <label>与大盘/板块关联度</label>
@@ -802,39 +835,9 @@
           <option value="未知">未知/待补充</option>
         </select>
       </div>
-
-      <div class="row3">
-        <div class="field">
-          <label>预期买入价</label>
-          <input type="number" id="in_entry" placeholder="0.00" inputmode="decimal">
-        </div>
-        <div class="field">
-          <label>止损价</label>
-          <input type="number" id="in_stop" placeholder="0.00" inputmode="decimal">
-        </div>
-        <div class="field">
-          <label>止盈价</label>
-          <input type="number" id="in_target" placeholder="0.00" inputmode="decimal">
-        </div>
-      </div>
-      <div class="field">
-        <label>实际买入价 <span class="unit">留空=按预期价成交，无滑点</span></label>
-        <input type="number" id="in_actualEntry" placeholder="留空默认等于预期买入价" inputmode="decimal">
-      </div>
-      <div class="field">
-        <label>买入日期</label>
-        <input type="date" id="in_openDate">
-      </div>
-
-      <div class="field">
-        <label>购买股数 <span class="unit" id="shareHint">留空则按风险预算自动建议</span></label>
-        <input type="number" id="in_shares" placeholder="自动建议" inputmode="numeric">
-      </div>
-      <div class="field">
-        <label>手续费 <span class="unit">这笔一共多少，没有就留空</span></label>
-        <input type="number" id="in_fee" placeholder="0" min="0" step="any" inputmode="decimal">
-      </div>
-
+      </details>
+      <button class="btn" id="btnQuickAdd">已经买了，直接记一笔</button>
+      <div class="helper" style="margin:6px 0 10px;">只要代码、价格和股数；止损、止盈可以不填。想先测算，就把三个价格都填上。</div>
       <button class="btn secondary" id="btnSuggestShares">按风险预算自动建议股数</button>
       <button class="btn ghost" id="btnPreBuyCheck" style="margin-top:8px;">买入前框架检查</button>
     </div>
@@ -1626,6 +1629,7 @@
   </div>
 
 
+  <details id="scanTools"><summary class="as-more" style="padding:12px 4px;">短线筛选工具（低频模式一般不用）</summary>
   <div class="snow-card" id="snowEngineCard">
     <div class="snow-head">
       <div><div class="snow-title">V4.1 · 厚雪长坡研究引擎</div><div class="snow-sub">先判断主流板块，再判断企业质量，最后判断它是否适合当前组合。它不是“预测涨停”工具，而是把中长期建仓、加仓、减仓和拒绝加入组合分开。</div></div>
@@ -1682,6 +1686,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     <div class="card-title">筛选结果 <span class="tag" id="scanResultCount"></span></div>
     <div id="scanResultList"></div>
   </div>
+  </details>
 </div>
 
 <!-- ============ SCREEN: 月检（低频模式，只算本机数据，不调用 AI） ============ -->
@@ -1780,6 +1785,7 @@ MSFT|云/AI|500|455|620|35|24|16|45|31|4"></textarea>
     <details><summary class="card-title" style="margin-bottom:0; cursor:pointer;">怎么用最省事</summary>
       <div class="helper" style="margin-top:10px; line-height:1.9;">
         <b>平时</b>：不用打开。每月 1 日、市场总览里有东西接近或到了五年一遇、有新个股要核实时，GitHub 会发邮件。<br>
+        <b>到了五年一遇</b>：打开“机会”页，看到位价格和自己的预案，弄清为什么跌，再决定。平静的时候先把预案写好。<br>
         <b>买卖之后</b>：券商导出成交明细或持仓 → “持仓总览”里点“选文件” → 核对 → 确认。只有截图时，点提示词按钮，连截图发给 AI，复制回答后回来点“粘贴并识别”。<br>
         <b>每月一次</b>：现价已填好 → 核对现金 → 保存 → 看止损和偏离 → 记为已月检 → 保存备份。<br>
         <b>换手机或浏览器</b>：数据只在这个浏览器里。先保存备份，再到新的那边“设置”里导入。
@@ -2438,7 +2444,9 @@ setTimeout(function(){
     }
   });
 
-  document.getElementById('btnAddPosition').addEventListener('click', function(){
+  document.getElementById('btnAddPosition').addEventListener('click', function(){ addPosition(false); });
+  document.getElementById('btnQuickAdd').addEventListener('click', function(){ addPosition(true); });
+  function addPosition(quick){
     var code = document.getElementById('in_code').value.trim();
     var sector = document.getElementById('in_sector').value.trim();
     var entry = Number(document.getElementById('in_entry').value);
@@ -2449,12 +2457,13 @@ setTimeout(function(){
     var sharesInput = document.getElementById('in_shares').value;
     var status = document.getElementById('in_status').value;
     var buyPlanTag = document.getElementById('in_plantag').value;
-    if(!code || !entry || !stop || !target){ toast('请填写完整信息'); return; }
-    var shares = getEffectiveShares(entry, stop, buyMarket);
+    if(quick ? !(code && entry>0 && Number(sharesInput)>0) : (!code || !entry || !stop || !target)){ toast(quick ? '代码、价格和股数要填' : '请填写完整信息'); return; }
+    if(quick && stop && stop>=entry){ toast('止损价要低于买入价'); return; }
+    var shares = quick ? Number(sharesInput) : getEffectiveShares(entry, stop, buyMarket);
     var slippagePct = entry ? (actualEntry-entry)/entry*100 : 0;
     state.positions.push({
       id: genId(), code: code, sector: sector, market: buyMarket, currency: (buyMarket==='A'?'CNY':buyCurrency),
-      entry: actualEntry, expectedEntry: entry, buySlippagePct: slippagePct, stop: stop, target: target,
+      entry: actualEntry, expectedEntry: entry, buySlippagePct: slippagePct, stop: stop||null, target: target||null,
       shares: shares, status: status, buyFee: Math.max(0, Number(document.getElementById('in_fee').value)||0), openDate: document.getElementById('in_openDate').value || new Date().toISOString().slice(0,10),
       currentPrice: actualEntry, priceUpdatedAt: nowIso(),
       correlation: document.getElementById('in_correlation').value,
@@ -2488,7 +2497,7 @@ setTimeout(function(){
     document.getElementById('preBuyCard').style.display='none';
     document.getElementById('buyResultCard').style.display='none';
     renderPortfolio();
-  });
+  }
 
   // ---------------- SELL calculator ----------------
   var sellMarket = 'A';
@@ -6267,7 +6276,7 @@ setTimeout(function(){
   }
 
   loadState();
-  if(lfOn()) goTab('lowfreq');
+  if(lfOn()) goTab('lowfreq'); else document.getElementById('scanTools').open = true;
   if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(function(e){ console.error('分享功能', e); });
   takeShared();
   hiUndoShow();

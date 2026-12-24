@@ -1,0 +1,29 @@
+name: Tests
+
+# 改了页面或脚本就自动跑一遍离线测试（全部是虚构数据）；机器人每天提交的行情不触发。
+on:
+  push:
+    paths: ['index.html', 'sw.js', 'manifest.webmanifest', '*.py', 'tests/**', '.github/workflows/test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-audit --no-fund jsdom@28
+      - run: node --test tests/lowfreq.test.cjs
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python3 -m unittest discover tests

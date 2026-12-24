@@ -372,3 +372,13 @@ test('每张卡片都在自己的页面里，不会露到别的页', () => {
   const p = open([], rules()); const stray = [...p.d.querySelectorAll('.card')].filter(c => !c.closest('.screen')).map(c => c.textContent.trim().slice(0, 20)); assert.deepEqual(stray, []);
   assert.equal(new Set([...p.d.querySelectorAll('.screen')].map(x => x.parentNode)).size, 1); const ids = [...p.d.querySelectorAll('[id]')].map(x => x.id); assert.equal(new Set(ids).size, ids.length, '编号重复');
 });
+test('已经买了：只填代码、价格、股数就能记，现金照扣', () => {
+  const p = open([], rules({ cash: 1000, cashAt: day(-5) })); p.tab('calc'); p.d.querySelector('#marketSeg [data-market="nonA"]').click();
+  p.set('in_code', 'AAA'); p.set('in_entry', '100'); p.click('btnQuickAdd'); assert.equal((stored(p) || []).length, 0, '没填股数不收');
+  p.set('in_shares', '2.5'); p.set('in_fee', '1'); p.click('btnQuickAdd'); const s = stored(p)[0]; assert.deepEqual([s.code, s.shares, s.entry, s.stop, s.target, s.buyFee], ['AAA', 2.5, 100, null, null, 1]); assert.equal(p.lf().cash, 749);
+  for (const t of ['cockpit', 'lowfreq', 'portfolio', 'weekly', 'market', 'scan']) p.tab(t); assert.deepEqual(p.errors, []);
+});
+test('盈透 Flex 报表：英文列名的成交能认', async () => {
+  const p = open([], rules()); const t = await feed(p, ['"ClientAccountID","CurrencyPrimary","AssetClass","Symbol","TradeDate","Quantity","TradePrice","IBCommission","Buy/Sell"', `"X","USD","STK","AAA","${d(-9).replace(/-/g, '')}","10","100.5","-1","BUY"`, `"X","USD","STK","AAA","${d(-3).replace(/-/g, '')}","-4","110","-0.5","SELL"`, `"X","USD","OPT","AAA 270116C00150000","${d(-3).replace(/-/g, '')}","1","2","-1","BUY"`].join('\n'));
+  assert.match(t, /共 2 笔成交、1 只/); p.click('btnHiApply'); assert.deepEqual(stored(p).map(x => [x.status, ...nums(x, 'shares', 'entry')]), [['closed', 4, 100.5], ['open', 6, 100.5]]); assert.deepEqual(p.errors, []);
+});

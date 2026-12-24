@@ -16,11 +16,16 @@ on:
       timezone: 'America/New_York'
     - cron: '0 19 * * 1-5'
       timezone: 'America/New_York'
-  workflow_dispatch:
+  workflow_dispatch:   # 手动补跑：A 股在中国收盘后再选，开盘前没有价格
+    inputs:
+      market:
+        type: choice
+        options: [US, A, all]
+        default: US
 
 jobs:
   fetch-a:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 17 * * MON-FRI' || github.event.schedule == '30 17 * * MON-FRI' || github.event.schedule == '0 18 * * MON-FRI'
+    if: inputs.market == 'A' || inputs.market == 'all' || github.event.schedule == '0 17 * * MON-FRI' || github.event.schedule == '30 17 * * MON-FRI' || github.event.schedule == '0 18 * * MON-FRI'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,7 +63,7 @@ jobs:
     # if 里的 always() 是必须的：否则只要 fetch-a 因为脚本抓取失败而整体标记为失败，
     # fetch-us 会被GitHub Actions默认跳过，即使美股这边完全没问题也不会运行。
     needs: fetch-a
-    if: always() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 18 * * 1-5' || github.event.schedule == '30 18 * * 1-5' || github.event.schedule == '0 19 * * 1-5')
+    if: always() && (inputs.market == 'US' || inputs.market == 'all' || github.event.schedule == '0 18 * * 1-5' || github.event.schedule == '30 18 * * 1-5' || github.event.schedule == '0 19 * * 1-5')
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -59,68 +59,31 @@ def sina_stocks():
 
 
 def fetch_a_universe():
-    # [第1步：备用数据源] 统一入口：优先东财(带重试)，东财彻底失败时自动切到新浪，
-    # 两个都失败才真正报错。返回统一格式 (标准化后的个股列表, 数据源名称)，
-    # 屏蔽掉两个数据源字段名不同(东财是f2/f3/f6，新浪是trade/changepercent/amount)的差异，
-    # 让 a_snapshot() 不用关心具体是哪个源提供的数据。
-    try:
-        rows=eastmoney_stocks_with_retry(min_rows=3000)
-        norm=[{'code':str(r.get('f12') or ''),'price':num(r.get('f2')),'pct_chg':num(r.get('f3')),'amount':num(r.get('f6'))} for r in rows if num(r.get('f2'),0)>0]
-        return norm,'eastmoney-public'
-    except Exception as e_east:
+    """全部沪深 A 股，返回 (统一格式的列表, 来源)。先用新浪，不行再用东方财富。
+    以前东方财富在前，但它每页只给 100 条、对云服务器还常常拒绝，2026-12 最近 21 次都失败后才转到新浪。"""
+    errors=[]
+    for source,name in ((sina_universe,'sina-public'),(eastmoney_universe,'eastmoney-public-fallback')):
         try:
-            rows=sina_stocks()
-            norm=[]
-            for r in rows:
-                try:
-                    price=num(r.get('trade'))
-                    if price<=0: continue
-                    norm.append({'code':str(r.get('symbol') or '')[-6:],'price':price,'pct_chg':num(r.get('changepercent')),'amount':num(r.get('amount'))})
-                except Exception:
-                    continue
-            if len(norm) < 3000:
-                raise RuntimeError(f'Sina A-share quote only returned {len(norm)} usable rows (expected 3000+)')
-            return norm,'sina-public-fallback'
-        except Exception as e_sina:
-            raise RuntimeError(f'both sources failed — eastmoney: {e_east}; sina fallback: {e_sina}')
-
-
-def eastmoney_stocks_with_retry(min_rows=3000, attempts=3, backoff=(4,10)):
-    # [新增] 东方财富对来自数据中心IP（比如GitHub Actions的服务器）的请求有时会限流/降级返回，
-    # 表现为第一页就提前吐回一个远小于正常数量的结果（这次实测是100条，正常5000+）。
-    # 这种情况通常是短暂的，加几次重试、每次间隔几秒，很大概率下一次就恢复正常了。
-    last_err=None
-    for i in range(attempts):
-        try:
-            rows=eastmoney_stocks()
-            if len(rows) >= min_rows:
-                return rows
-            last_err=f'第{i+1}/{attempts}次尝试只返回了{len(rows)}条（期望3000+以上）'
+            rows=source()
+            if len(rows)<3000: raise RuntimeError(f'有价格的只有 {len(rows)} 只（应有 3000 以上；开盘前没有价格）')
+            return rows,name
         except Exception as e:
-            last_err=str(e)
-        if i < attempts-1:
-            time.sleep(backoff[min(i,len(backoff)-1)])
-    raise RuntimeError(f'Eastmoney A-share quote kept returning too few rows after {attempts} attempts ({last_err}); likely throttled by the data source for this network, treating as failure rather than committing a skewed score')
+            errors.append(f'{name}: {e}')
+    raise RuntimeError('A 股行情两个来源都失败：'+'；'.join(errors))
 
 
-def eastmoney_stocks():
-    rows=[]; page=1; pz=500
-    fs='m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23'
-    fields='f2,f3,f5,f6,f8,f12,f13,f14,f15,f16,f17,f18'
-    while True:
-        data=get_json('https://push2.eastmoney.com/api/qt/clist/get',{
-            'pn':page,'pz':pz,'po':1,'np':1,'ut':'bd1d9ddb04089700cf9c27f6f7426281',
-            'fltt':2,'invt':2,'fid':'f3','fs':fs,'fields':fields
-        })
-        block=(data or {}).get('data') or {}
-        diff=block.get('diff') or []
-        if not diff: break
-        rows.extend(diff)
-        if len(rows)>=int(block.get('total') or 0) or len(diff)<pz: break
-        page+=1
-        if page>30: break
-        time.sleep(.15)
-    return rows
+def sina_universe():
+    return [{'code':str(r.get('symbol') or '')[-6:],'price':num(r.get('trade')),'pct_chg':num(r.get('changepercent')),'amount':num(r.get('amount'))} for r in sina_stocks() if num(r.get('trade'))>0]
+
+
+def eastmoney_universe():
+    rows,total,page=[],1,1
+    while len(rows)<total and page<=80:      # 每页最多 100 条，按总数翻页
+        d=(get_json('https://push2.eastmoney.com/api/qt/clist/get',{'pn':page,'pz':100,'po':1,'np':1,'ut':'bd1d9ddb04089700cf9c27f6f7426281','fltt':2,'invt':2,'fid':'f12',
+            'fs':'m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23','fields':'f2,f3,f6,f12'}) or {}).get('data') or {}
+        if not d.get('diff'): break
+        rows+=d['diff']; total=int(d.get('total') or 0); page+=1; time.sleep(.15)
+    return [{'code':str(r.get('f12') or ''),'price':num(r.get('f2')),'pct_chg':num(r.get('f3')),'amount':num(r.get('f6'))} for r in rows if num(r.get('f2'))>0]
 
 
 def northbound_flow():
