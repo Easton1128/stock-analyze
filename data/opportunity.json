@@ -1,26 +1,26 @@
 {
  "sectors": {
-  "date": "2026-12-22",
+  "date": "2026-12-23",
   "top": [
    {
     "code": "XLE",
     "name": "能源",
-    "ret12": 44.2,
-    "ret6": 16.2,
+    "ret12": 42.9,
+    "ret6": 15.2,
     "above200": true
    },
    {
     "code": "XLV",
     "name": "医疗保健",
-    "ret12": 17.6,
-    "ret6": 17.3,
+    "ret12": 17.7,
+    "ret6": 16.4,
     "above200": true
    },
    {
     "code": "XLP",
     "name": "必需消费",
-    "ret12": 15.9,
-    "ret6": 5.9,
+    "ret12": 16.8,
+    "ret6": 7.0,
     "above200": true
    }
   ],
@@ -28,29 +28,29 @@
    {
     "code": "XLE",
     "name": "能源",
-    "ret12": 44.2,
-    "ret6": 16.2,
+    "ret12": 42.9,
+    "ret6": 15.2,
     "above200": true
    },
    {
     "code": "XLV",
     "name": "医疗保健",
-    "ret12": 17.6,
-    "ret6": 17.3,
+    "ret12": 17.7,
+    "ret6": 16.4,
     "above200": true
    },
    {
     "code": "XLP",
     "name": "必需消费",
-    "ret12": 15.9,
-    "ret6": 5.9,
+    "ret12": 16.8,
+    "ret6": 7.0,
     "above200": true
    },
    {
     "code": "XLK",
     "name": "科技",
-    "ret12": 14.7,
-    "ret6": -9.8,
+    "ret12": 15.5,
+    "ret6": -9.4,
     "above200": false
    },
    {
@@ -63,29 +63,29 @@
    {
     "code": "XLB",
     "name": "原材料",
-    "ret12": 10.6,
-    "ret6": -3.2,
+    "ret12": 10.3,
+    "ret6": -3.7,
     "above200": false
    },
    {
     "code": "XLI",
     "name": "工业",
-    "ret12": 8.4,
-    "ret6": -7.1,
+    "ret12": 8.5,
+    "ret6": -7.9,
     "above200": false
    },
    {
     "code": "XLU",
     "name": "公用事业",
-    "ret12": 4.8,
-    "ret6": -3.9,
-    "above200": false
+    "ret12": 5.1,
+    "ret6": -4.0,
+    "above200": true
    },
    {
     "code": "XLF",
     "name": "金融",
-    "ret12": 2.7,
-    "ret6": 3.6,
+    "ret12": 2.0,
+    "ret6": 4.6,
     "above200": true
    },
    {
@@ -98,8 +98,8 @@
    {
     "code": "XLY",
     "name": "非必需消费",
-    "ret12": -2.1,
-    "ret6": 3.1,
+    "ret12": -2.4,
+    "ret6": 4.9,
     "above200": true
    }
   ]
@@ -279,8 +279,10 @@
   "XLP": "分歧：防守属性受认可，但 Truist 认为估值偏高、盈利偏弱"
  },
  "schema": 1,
- "generated_at": "2026-12-24T01:19:37+00:00",
- "errors": [],
+ "generated_at": "2026-12-24T03:01:40+00:00",
+ "errors": [
+  "收盘价：只拿到 518 / 658 只"
+ ],
  "log": [
   {
    "kind": "stock",
@@ -288,10 +290,10 @@
    "name": "T-Mobile US",
    "date": "2026-12-23",
    "done": false,
-   "price": 169.05,
-   "asof": "2026-12-22",
+   "price": 169.48,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "stock",
@@ -299,10 +301,10 @@
    "name": "Salesforce",
    "date": "2026-12-23",
    "done": false,
-   "price": 154.69,
-   "asof": "2026-12-22",
+   "price": 153.8,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "rejected",
@@ -310,10 +312,10 @@
    "name": "Deckers Brands",
    "date": "2026-12-23",
    "done": false,
-   "price": 75.24,
-   "asof": "2026-12-22",
+   "price": 75.37,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "rejected",
@@ -321,10 +323,10 @@
    "name": "Adobe Inc.",
    "date": "2026-12-23",
    "done": false,
-   "price": 205.89,
-   "asof": "2026-12-22",
+   "price": 205.06,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "rejected",
@@ -332,10 +334,10 @@
    "name": "Intuit",
    "date": "2026-12-23",
    "done": false,
-   "price": 278.02,
-   "asof": "2026-12-22",
+   "price": 279.0,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "rejected",
@@ -343,10 +345,10 @@
    "name": "Lennox International",
    "date": "2026-12-23",
    "done": false,
-   "price": 351.14,
-   "asof": "2026-12-22",
+   "price": 352.25,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "sector",
@@ -354,10 +356,10 @@
    "name": "能源",
    "date": "2026-12-23",
    "done": false,
-   "price": 61.45,
-   "asof": "2026-12-22",
+   "price": 61.54,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "sector",
@@ -365,10 +367,10 @@
    "name": "医疗保健",
    "date": "2026-12-23",
    "done": false,
-   "price": 178.54,
-   "asof": "2026-12-22",
+   "price": 179.76,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "sector",
@@ -376,10 +378,10 @@
    "name": "必需消费",
    "date": "2026-12-23",
    "done": false,
-   "price": 87.96,
-   "asof": "2026-12-22",
+   "price": 88.37,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   },
   {
    "kind": "rejected",
@@ -387,10 +389,10 @@
    "name": "Fair Isaac",
    "date": "2026-12-23",
    "done": false,
-   "price": 626.79,
-   "asof": "2026-12-22",
+   "price": 625.23,
+   "asof": "2026-12-23",
    "ret": 0.0,
-   "sp": -0.8
+   "sp": 0.0
   }
  ],
  "alerts": {
