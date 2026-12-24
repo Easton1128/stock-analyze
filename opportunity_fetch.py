@@ -444,7 +444,7 @@ def monthly(assets, today, status=''):
     return title, body + (status + '\n\n' if status else '') + '[打开终端](%s)' % PAGE
 
 
-def run_alerts(data, assets, send, save=af.save):
+def run_alerts(data, assets, send, save):
     st = data.setdefault('alerts', {})
     plan = plan_alerts(data, assets, st)
     if plan:
@@ -523,7 +523,7 @@ def main():
             errors.append('结果记录：%s' % e)
     if os.environ.get('GITHUB_TOKEN') and os.environ.get('GITHUB_REPOSITORY'):
         try:
-            run_alerts(data, assets, send_issue)
+            run_alerts(data, assets, send_issue, af.save)
         except Exception as e:
             errors.append('提醒：%s' % e)
     data.pop('market', None)

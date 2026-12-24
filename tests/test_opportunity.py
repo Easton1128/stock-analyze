@@ -17,6 +17,10 @@ def fin(**k):
     return f
 
 
+def nosave(path, data):
+    """测试里绝不写真实数据文件。"""
+
+
 class Rules(unittest.TestCase):
     def test_sectors(self):
         rows = [{'code': c, 'ret12': r, 'above200': a} for c, r, a in (('A', 5, True), ('B', 9, False), ('C', 7, True), ('D', 1, True))]
@@ -91,7 +95,7 @@ class Alerts(unittest.TestCase):
     def run_scores(self, scores):
         st, sent = {}, []
         for x in scores:
-            o.run_alerts({'alerts': st}, board(X=x), lambda t, b: sent.append(x))
+            o.run_alerts({'alerts': st}, board(X=x), lambda t, b: sent.append(x), nosave)
         return sent
 
     def test_score(self):
@@ -104,14 +108,14 @@ class Alerts(unittest.TestCase):
         st, sent = {}, []
         send = lambda t, b: sent.append((t, b))
         for s in (snap(('A', '新入围')), snap(('A', '新入围')), snap(('A', '2027-02-10 出了新财报')), snap(), snap(('A', '新入围'))):
-            o.run_alerts({**s, 'alerts': st}, None, send)
+            o.run_alerts({**s, 'alerts': st}, None, send, nosave)
         self.assertEqual([t for t, _ in sent], ['个股待核实：A'] * 3)
         self.assertIn('有没有下调全年指引', sent[0][1])
 
     def test_failed_send_retries(self):
         st = {}
         with self.assertRaises(OSError):
-            o.run_alerts({'alerts': st}, board(X=80), lambda t, b: (_ for _ in ()).throw(OSError()))
+            o.run_alerts({'alerts': st}, board(X=80), lambda t, b: (_ for _ in ()).throw(OSError()), nosave)
         self.assertTrue(o.plan_alerts({}, board(X=80), st))
 
     def test_one_mail(self):
@@ -135,6 +139,13 @@ class Alerts(unittest.TestCase):
         self.assertEqual((e['m3'], e['ret'], e['dip'], 'm6' in e, e['done']), (-10, 10, -10, False, False))
         a.track(e, rows('2026-01-01', px))
         self.assertEqual((e['m3'], e['m6'], e['m12'], e['asof'], e['done']), (-10, 10, 20, '2027-01-01', True))
+
+    def test_real_data_untouched(self):
+        with open(a.OUT, encoding='utf-8') as f:
+            d = json.load(f)
+        ids = {x[0] for x in a.ASSETS}
+        self.assertGreater(len(d['list']), 25)          # 测试的虚构数据不能混进正式文件
+        self.assertEqual([x['id'] for x in d['list'] + d['log'] if x['id'] not in ids], [])
 
     def test_funds(self):
         with open(a.FUNDS, encoding='utf-8') as f:
