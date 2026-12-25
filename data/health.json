@@ -6,9 +6,9 @@
   "why": ""
  },
  "A": {
-  "fails": 1,
+  "fails": 0,
   "days": [],
-  "ok": "2026-12-24T17:06:51+00:00",
-  "why": "A: A 股行情两个来源都失败：sina-public: <urlopen error _ssl.c:1130: The handshake operation timed out>；eastmoney-public-fallback: HTTP Error 502: Bad Gateway"
+  "ok": "2026-12-25T16:47:06+00:00",
+  "why": ""
  }
 }
