@@ -1,5 +1,5 @@
 """机会抓取规则离线测试（虚构数据）。运行：python -m unittest discover tests"""
-import json, os, sys, unittest
+import json, os, sys, tempfile, unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -108,7 +108,7 @@ class Alerts(unittest.TestCase):
     def test_lines_by_kind(self):
         self.assertEqual({x[3] for x in a.ASSETS}, set(a.ALERT_FROM))                        # 每一类都定了线
         got = {k: self.run_scores([49, 50, 74, 75, 100], k) for k in a.ALERT_FROM}
-        self.assertEqual(got, {'us': [50, 75, 100], 'crypto': [50, 75, 100], 'index': [75, 100], 'cn': [75, 100], 'other': []})
+        self.assertEqual(got, {'us': [50, 75, 100], 'crypto': [50, 75, 100], 'index': [75, 100], 'cn': [75, 100], 'world': [75, 100], 'theme': [75, 100], 'metal': [], 'other': []})
         st = {'levels': {'X': 50, 'Y': 50}}                                                  # 以前按 50 分发过的：国债不再发，A 股行业到 75 照发
         b = lambda y: board(X={'score': 90, 'kind': 'other'}, Y={'score': y, 'kind': 'cn'})
         self.assertIsNone(o.plan_alerts({}, b(70), st))
@@ -134,7 +134,7 @@ class Alerts(unittest.TestCase):
         self.assertEqual(title, '到五年一遇：甲；接近五年一遇：美股乙；个股待核实：A')      # 数据过期的丁不提醒
         self.assertIn('一年后平均 +12%（平常 +9%），一年内通常还会再跌 19%，最差 65%', body)
         self.assertEqual(patch['levels'], {'甲': 75, '乙': 50})
-        self.assertIn('黄金、美元、国债只显示不提醒', body)
+        self.assertIn('黄金、白银、铂金、美元、国债只显示不提醒', body)
         self.assertNotRegex(body, r'\| (丙|A 股戊|己) \|')
 
     def test_asset_log(self):
@@ -142,7 +142,7 @@ class Alerts(unittest.TestCase):
         sent = []
         for i in range(2):
             o.run_alerts({'alerts': {'levels': {'甲': 75} if i else {}}}, b, lambda t, x: sent.append(x), lambda p, d: saved.append(p))
-        self.assertIn('- 甲：基金甲（Xetra AAA，ISIN IE1，年费 0.07%）', sent[0])
+        self.assertIn('- 甲：基金甲（盈透代码 AAA，欧元，ISIN IE1，年费 0.07%）', sent[0])
         self.assertEqual((len(b['log']), len(saved)), (1, 1))       # 没有新提醒就不记
         e = b['log'][0]
         self.assertEqual((e['level'], e['usual'], e['done']), (75, 9, False))
@@ -215,6 +215,56 @@ class Alerts(unittest.TestCase):
         self.assertEqual(o.latest_closes(raw, 1)['px'], {'AAA': 2.35})     # 停牌和空数据不写
         with self.assertRaises(RuntimeError):
             o.latest_closes(raw, 3)
+
+    def test_eu_prices(self):
+        funds = {'list': {'X': [{'code': 'SXR8', 'isin': 'I1', 'at': '德国 Xetra'}, {'code': 'XRES', 'isin': 'I2', 'at': '米兰'}], 'Y': [{'code': 'BITCEUR', 'isin': 'I3', 'at': '德国 Xetra', 'quote': 'BITC.PA'}, {'code': 'OLD', 'isin': 'I4', 'at': '德国 Xetra'}]}}
+        q = {'SXR8.DE': ('2026-12-30', 755.94, []), 'XRES.MI': ('2026-12-29', 26.565, [['2026-12-01', 2.0, 1], ['2026-12-30', 2.0, 1]]), 'BITC.PA': ('2026-12-30', 44.3421, []), 'OLD.DE': ('2026-12-20', 9, [])}
+        out = o.eu_prices(funds, q.__getitem__)
+        self.assertEqual(out['px'], {'BITCEUR': 44.3421, 'SXR8': 755.94, 'XRES': 26.565})      # 停了好几天的不写
+        self.assertEqual((out['date'], out['late']), ('2026-12-30', {'XRES': '2026-12-29'}))
+        self.assertEqual(out['splits'], {'XRES': [['2026-12-01', 2.0, 1]]})                  # 价格还是拆股前的，先不记
+        self.assertEqual((out['isin']['I1'], out['isin']['I3'], out['alt']), ('SXR8', 'BITCEUR', {'BITC': 'BITCEUR'}))
+        with self.assertRaises(RuntimeError):
+            o.eu_prices(funds, {'SXR8.DE': ('2026-12-30', 1, [])}.__getitem__)
+
+    def test_global_markets_have_a_buyable_fund(self):
+        with open(a.FUNDS, encoding='utf-8') as f:
+            funds = json.load(f)['list']
+        for code, name, group, kind in a.ASSETS:
+            if kind in ('world', 'theme', 'metal'):
+                r = funds[code][0]
+                self.assertRegex(r['isin'], r'^[A-Z]{2}[A-Z0-9]{9}\d$', name)
+                self.assertGreaterEqual(r['size'], 100, name)        # 太小的基金可能被清盘
+        self.assertEqual([r['code'] for v in funds.values() for r in v if not (isinstance(r.get('ib'), int) and r['ib'] > 0)], [])     # 每一只都在盈透查到过合约号
+        codes = [r['code'] for v in funds.values() for r in v]
+        self.assertEqual(len(codes), len(set(codes)))
+        self.assertEqual({r['at'] for v in funds.values() for r in v}, {'德国 Xetra', '米兰'})    # 行情代码按这两个交易所拼
+
+    def test_world_note_in_mail(self):
+        text = o.history_note({}, [{'kind': 'world'}])
+        self.assertIn('只有它自己跌时 21 次', text)
+        self.assertNotIn('只有它自己跌', o.history_note({}, [{'kind': 'us'}]))
+
+    def test_eu_quote_currency(self):
+        reply = lambda cur: json.dumps({'chart': {'result': [{'meta': {'currency': cur, 'regularMarketTime': 1798644910, 'regularMarketPrice': 5}}]}})
+        with mock.patch.object(o, 'get', lambda u: reply('EUR')):
+            self.assertEqual(o.eu_quote('A.DE'), ('2026-12-30', 5.0, []))
+        with mock.patch.object(o, 'get', lambda u: reply('USD')), self.assertRaises(RuntimeError):
+            o.eu_quote('A.DE')
+
+    def test_eu_failure_keeps_us_prices(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'prices.json')
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump({'eu': {'date': '2026-12-28'}}, f)
+            boom = mock.Mock(side_effect=RuntimeError('断了'))
+            with mock.patch.object(o, 'PRICES', path), mock.patch.object(o, 'close_prices', lambda old: {'date': '2026-12-30', 'px': {'AAA': 1}}), \
+                    mock.patch.object(o, 'daily', lambda *a: []), mock.patch.object(o, 'eu_prices', boom), mock.patch.object(o, 'latest_fx', lambda: {'USD': 1.1}):
+                with self.assertRaisesRegex(RuntimeError, '断了'):
+                    o.refresh_prices()
+            with open(path, encoding='utf-8') as f:
+                new = json.load(f)
+            self.assertEqual((new['px'], new['eu'], new['fx']), ({'AAA': 1}, {'date': '2026-12-28'}, {'USD': 1.1}))
 
     def test_splits(self):
         day = 1798036200

@@ -7,6 +7,7 @@
 - 个股：标普 500 名单（维基百科）+ Yahoo 周线 + SEC 财报，6 天内抓过就跳过。
 - data/opportunity-review.json 是人工联网核实的结论；公司出了新财报或满 100 天就失效，变回「待核实」。
 - data/prices.json 是一份通用名单的收盘价（标普 500 + 常见 ETF 和热门股），给月检页预填现价；名单和持仓无关。
+  里面的 eu 是页面列出的欧洲对应产品（data/eu-funds.json）的欧元收盘价，fx 是最近一天的欧洲央行汇率。
 - log 记录每次入选之后跑赢还是跑输标普 500；alerts 记住提醒发到哪一步，避免重复。
 任何一块抓取失败都保留上一份并记进 errors，不用默认值冒充数据。
 规则依据与回测见 README「机会页」。
@@ -40,6 +41,7 @@ OCF = 'NetCashProvidedByUsedInOperatingActivities'
 CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
 SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
 STOCK_DAYS, REVIEW_DAYS, SPLIT_DAYS = 6, 100, 7
+EU_LIST = os.path.join(ROOT, 'data', 'eu-funds.json')
 LATE_DAYS = 4      # 当天价缺了，最多用几天前的收盘价（跨周末和假日）
 HORIZON = {'stock': 365, 'rejected': 365, 'sector': 91}   # 每条记录跟踪多久
 REARM = 20   # 分数从提醒档回落 20 分以上才重新计数，避免在线附近反复发
@@ -162,6 +164,44 @@ def latest_closes(raw, expected):
     return {'date': day, 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'px': px, 'late': late}
 
 
+def eu_quote(symbol):
+    r = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=2y&interval=1mo&events=split' % symbol))['chart']['result'][0]
+    m = r['meta']
+    if m.get('currency') != 'EUR':
+        raise RuntimeError('%s 的币种是 %s' % (symbol, m.get('currency')))
+    day = datetime.fromtimestamp(m['regularMarketTime'], timezone.utc).strftime('%Y-%m-%d')
+    return day, float(m['regularMarketPrice']), parse_splits((r.get('events') or {}).get('splits') or {})
+
+
+def eu_prices(funds, quote=eu_quote):
+    """欧洲产品的欧元收盘价，结构和美股那份一样，另带 ISIN → 代码，以及交易所代码 → 盈透代码（alt）。个别取不到就缺着，太旧的不写。"""
+    rows = {r['code']: r for v in funds['list'].values() for r in v}
+
+    def one(r):
+        try:
+            return quote(r.get('quote') or r['code'] + ('.MI' if r['at'] == '米兰' else '.DE'))
+        except Exception:
+            return None
+    with ThreadPoolExecutor(6) as ex:
+        got = {k: v for k, v in zip(rows, ex.map(one, rows.values())) if v and v[1] > 0}
+    day = max((v[0] for v in got.values()), default='')
+    got = {k: v for k, v in sorted(got.items()) if (date.fromisoformat(day) - date.fromisoformat(v[0])).days <= LATE_DAYS}
+    if len(got) < .7 * len(rows):
+        raise RuntimeError('欧洲产品只拿到 %d / %d 个' % (len(got), len(rows)))
+    splits = {k: [x for x in v[2] if x[0] <= v[0]] for k, v in got.items()}
+    return {'date': day, 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+            'px': {k: round(v[1], 4) for k, v in got.items()}, 'late': {k: v[0] for k, v in got.items() if v[0] != day},
+            'splits': {k: v for k, v in splits.items() if v}, 'isin': {r['isin']: k for k, r in sorted(rows.items())},
+            'alt': {r['quote'].split('.')[0]: k for k, r in sorted(rows.items()) if r.get('quote')}}
+
+
+def latest_fx():
+    with open(FX, encoding='utf-8') as f:
+        d = json.load(f)
+    day = max(d['eur'])
+    return dict(zip(d['cur'], d['eur'][day]), date=day)
+
+
 def refresh_prices():
     try:
         with open(PRICES, encoding='utf-8') as f:
@@ -171,9 +211,19 @@ def refresh_prices():
     new = close_prices(old)
     # 两年的 SPY 收盘价，给“卖出后回看”算同期大盘
     new['spy'] = {datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'): round(c, 2) for t, c, _ in daily('SPY', '2y')}
+    errors = []
+    for key, make in (('eu', lambda: eu_prices(json.load(open(EU_LIST, encoding='utf-8')))), ('fx', latest_fx)):
+        try:
+            new[key] = make()
+        except Exception as e:      # 这两块取不到不影响美股；上一份带着自己的日期，页面会判断是否过期
+            errors.append(str(e))
+            if old.get(key):
+                new[key] = old[key]
     with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(new, ensure_ascii=False).replace('}, "', '},\n"') + '\n')
     os.replace(PRICES + '.tmp', PRICES)
+    if errors:
+        raise RuntimeError('；'.join(errors))
 
 
 def refresh_fx():
@@ -353,12 +403,14 @@ def often(x):
 def history_note(assets, rows):
     """这一类资产过去到过五年一遇之后怎么样。"""
     kinds = {x['kind'] for x in rows if not x.get('parts')}
-    names, bt, out = {'index': '纳指 100 和恒生', 'us': '美股行业', 'cn': 'A 股行业', 'other': '黄金、美元和国债'}, assets.get('backtest') or {}, []
-    for k in ('index', 'us', 'cn', 'other'):
+    names, bt, out = {'index': '纳指 100 和恒生', 'us': '美股行业', 'world': '全球市场', 'theme': '主题', 'cn': 'A 股行业', 'metal': '白银和铂金', 'other': '黄金、美元和国债'}, assets.get('backtest') or {}, []
+    for k in ('index', 'us', 'world', 'theme', 'cn', 'metal', 'other'):
         r = (bt.get(k) or {}).get('low75')
         if k in kinds and r:
             out.append('- %s：到五年一遇 %d 次，一年后平均 %+d%%（平常 %+d%%），一年内通常还会再跌 %d%%，最差 %d%%。%s'
                        % (names[k], r['n'], r['y1'], r['usual1'], -r['dip'], -r['worst'], '没有“跌多了就会涨”的规律，只说明位置少见。' if r['y1'] <= r['usual1'] else ''))
+    if 'world' in kinds:
+        out.append('- 单个国家要分开看：全球一起跌时到线 32 次，一年后平均 +44%；只有它自己跌时 21 次，平均 +14%，8 次是亏的，还没算俄罗斯基金 2022 年几乎归零。先弄清这次是哪一种。')
     if 'crypto' in kinds:
         out.append('- 加密货币：历史只有十来年，“几年一遇”参考性低。')
     for x in rows:
@@ -384,11 +436,11 @@ def fund_note(assets, rows):
     f, out = assets.get('funds') or {}, []
     for x in rows:
         a = (f.get('list') or {}).get(x['id']) or []
-        text = '；'.join('%s（%s %s，ISIN %s，年费 %.2f%%%s）' % (r['name'], r['at'], r['code'], r['isin'], r['fee'], '，' + r['note'] if r.get('note') else '') for r in a)
+        text = '；'.join('%s（盈透代码 %s，%s，ISIN %s，年费 %.2f%%%s）' % (r['name'], r['code'], '美元' if r.get('usd') else '欧元', r['isin'], r['fee'], '，' + r['note'] if r.get('note') else '') for r in a)
         text = text or (f.get('notes') or {}).get(x['id']) or (f.get('notes') or {}).get(x['kind'])
         if text:
             out.append('- %s：%s' % (af.label(x), text))
-    return '\n\n欧洲能买的对应产品（%s 核对，只是信息，不是推荐）：\n%s' % (f['checked'], '\n'.join(out)) if out else ''
+    return '\n\n盈透能买的对应产品（%s 在盈透官网产品清单里查到，类型选 ETF、不选 CFD；只是信息，不是推荐）：\n%s' % (f['checked'], '\n'.join(out)) if out else ''
 
 
 def plan_alerts(data, assets, st):
@@ -407,7 +459,7 @@ def plan_alerts(data, assets, st):
         near.sort(key=lambda x: -x['score'])
         hit, close = [af.label(x) for x in near if x['score'] >= 75], [af.label(x) for x in near if x['score'] < 75]
         titles += (['到五年一遇：' + '、'.join(hit)] if hit else []) + (['接近五年一遇：' + '、'.join(close)] if close else [])
-        body.append(asset_table(near) + '\n\n50 分是三年一遇，75 分是五年一遇，100 分是十年一遇。美股行业和加密货币从 50 分起提醒，别的从 75 分起，黄金、美元、国债只显示不提醒。提醒按美元分数；欧元分数低一截，说明一部分跌幅被美元升值抵掉了。' + parts_note(near) + '\n\n过去到过之后：\n' + history_note(assets, near) + fund_note(assets, near)
+        body.append(asset_table(near) + '\n\n50 分是三年一遇，75 分是五年一遇，100 分是十年一遇。美股行业和加密货币从 50 分起提醒，别的从 75 分起，黄金、白银、铂金、美元、国债只显示不提醒。提醒按美元分数；欧元分数低一截，说明一部分跌幅被美元升值抵掉了。' + parts_note(near) + '\n\n过去到过之后：\n' + history_note(assets, near) + fund_note(assets, near)
                     + '\n\n怎么用：接近时只看，弄清为什么跌、现金够不够；到五年一遇再按自己事先写好的预案分批。跌得少见不等于该买。')
     asked = st.setdefault('asked', {})
     codes = {s['code'] for s in (data.get('stocks') or {}).get('list', [])}
@@ -484,13 +536,13 @@ def main():
         return 0
     errors, fresh, assets = [], False, None
     try:
-        refresh_prices()
-    except Exception as e:
-        errors.append('收盘价：%s' % e)
-    try:
         refresh_fx()
     except Exception as e:
         errors.append('欧元汇率：%s' % e)
+    try:
+        refresh_prices()
+    except Exception as e:
+        errors.append('收盘价：%s' % e)
     try:
         assets = af.refresh()
         errors += assets['errors']

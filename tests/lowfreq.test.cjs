@@ -180,7 +180,7 @@ test('更新后又改过数据就不能撤销；成交价没填不写入', () =>
 test('认得券商表格：国内、盈透、嘉信、AI 给的表格', () => {
   const cases = {
     '证券代码\t证券名称\t股票余额\t可用余额\t成本价\t市价\n="600000"\t浦发银行\t1000\t1000\t9.800\t10.10\n="000001"\t平安银行\t200\t0\t11.2\t11.5': [['600000', 1000], ['000001', 200]],
-    'Statement,Header,Field Name\nOpen Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price\nOpen Positions,Data,Summary,Stocks,USD,AAA,10,1,100.5,1005,120\nOpen Positions,Data,Lot,Stocks,USD,AAA,10,1,100.5,1005,120\nOpen Positions,Data,Summary,Stocks,EUR,EEE,5,1,10,50,12\nTrades,Header,Symbol,Quantity': [['AAA', 10]],
+    'Statement,Header,Field Name\nOpen Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price\nOpen Positions,Data,Summary,Stocks,USD,AAA,10,1,100.5,1005,120\nOpen Positions,Data,Lot,Stocks,USD,AAA,10,1,100.5,1005,120\nOpen Positions,Data,Summary,Stocks,EUR,EEE,5,1,10,50,12\nTrades,Header,Symbol,Quantity': [['AAA', 10], ['EEE', 5]],
     '"Symbol","Description","Qty (Quantity)","Price","Cost Basis"\n"BRK/B","BERKSHIRE, INC","1,200","$585.10","$600,000.00"': [['BRK-B', 1200]],
     '| 代码 | 名称 | 数量 | 成本价 |\n|---|---|---|---|\n| AAA | 某公司 | 10 | 20 |': [['AAA', 10]],
     '贵州茅台 600519 100 1500\nAAA.US 某公司 1,000 20 30\nBBB，5，6': [['600519', 100], ['AAA', 1000], ['BBB', 5]]
@@ -232,7 +232,7 @@ test('卖出后回看：同一天同一只合并，和同期 SPY 比，算不了
   const p = open(list, rules(), null, prices({ AAA: 129, BBB: 45, SPLT: 100, OLD: 20 }, { spy: { [day(-42)]: 500, [day(-21)]: 500, [today]: 550 }, splits: { SPLT: [[day(-10), 2, 1]], BBB: [[day(-60), 2, 1]] } })); await tick(); p.tab('lowfreq'); const t = p.t('lfSold');
   assert.match(t, /SPLT.*卖出后 -4\.8%/, '卖出后 1 拆 2，按换算后的价格比'); assert.match(t, /卖出后平均涨跌\+1\.7%/); assert.match(t, /同期标普 500\+10\.0%/); assert.match(t, /3 笔里，1 笔卖出后跑赢标普（拿着更好），2 笔没跑赢/); assert.match(t, /不满 90 天就卖的 2 笔：之后平均 \+7\.6%/);
   assert.match(t, /1 笔没有自动价格，1 笔刚卖/); assert.doesNotMatch(t, /OLD|600000/); assert.deepEqual(p.errors, []);
-  const n = open([], rules()); n.tab('lowfreq'); assert.match(n.t('lfSold'), /没有美元卖出记录/); const o = open(list, rules()); o.tab('lowfreq'); assert.match(o.t('lfSold'), /收盘价还没读到/);
+  const n = open([], rules()); n.tab('lowfreq'); assert.match(n.t('lfSold'), /没有美元或欧元卖出记录/); const o = open(list, rules()); o.tab('lowfreq'); assert.match(o.t('lfSold'), /收盘价还没读到/);
 });
 test('买入后拆过股：先提示，处理前不填价不判止损，调整后股数和成本换算', async () => {
   const mk = o => pos(Object.assign({ code: 'AAA', shares: 10, entry: 100, stop: 90, target: 150, currentPrice: 110, priceUpdatedAt: '2020-01-01T00:00:00.000Z', openDate: day(-30) }, o));
@@ -389,7 +389,7 @@ test('市场总览：列出欧洲对应产品，提醒过的记录后来怎样',
   const e = o => Object.assign({ id: 'X', name: '甲<b>', date: day(-400), level: 75, score: 78, usual: 9, asof: today, ret: 20, dip: -12, done: true, m3: -5, m6: 3, m12: 20 }, o);
   const b = Object.assign(board(asset(), asset({ id: 'D', name: '乙', kind: 'cn' }), asset({ id: 'Z', name: '丙', score: 42, eur: { score: 12, down: 4.5, ret1y: 8.5, years: 24 } })), { log: [e(), e({ name: '黄金', date: day(-10), ret: 1.5, dip: 0, done: false, m3: undefined, m6: undefined, m12: undefined })], funds: { checked: day(-400), notes: { cn: '没有<i>。' }, list: { X: [{ name: '基金<i>', isin: 'IE1', code: 'AAA', at: 'Xetra', fee: .07, size: 144207, note: '掉期' }] } } });
   const p = open([], rules(), null, { assets: b }); await tick(); p.tab('scan'); const m = p.t('asMain');
-  assert.match(m, /基金<i>：Xetra AAA，ISIN IE1，年费 0\.07%，规模约 1,?442 亿欧元（掉期）.*超过一年了，下单前重新核对/); assert.match(m, /没有<i>。/); assert.equal((m.match(/按欧元算/g) || []).length, 1); assert.match(m, /按欧元算：12 分，离近五年最高点跌 4\.5%，近一年 \+8\.5%。美元升值抵掉了一部分跌幅/);
+  assert.match(m, /基金<i>：盈透代码 AAA，欧元，ISIN IE1，年费 0\.07%，规模约 1,?442 亿欧元（掉期）.*超过一年了，下单前重新核对/); assert.match(m, /没有<i>。/); assert.equal((m.match(/按欧元算/g) || []).length, 1); assert.match(m, /按欧元算：12 分，离近五年最高点跌 4\.5%，近一年 \+8\.5%。美元升值抵掉了一部分跌幅/);
   assert.equal(p.t('asLogHead'), '提醒过的，后来怎样（2 次）'); assert.match(p.t('asLog'), /满一年的 1 次：平均 \+20\.0%，这类资产平常一年 \+9\.0%.*黄金 78 分\+1\.5%.*甲<b> 78 分\+20\.0%.*最深跌到 -12\.0% · 3 个月 -5\.0% · 6 个月 \+3\.0% · 12 个月 \+20\.0% · 已结束/);
   assert.deepEqual(p.errors, []);
 });
@@ -404,7 +404,7 @@ test('防丢：iPhone 网页里打开时提醒装到桌面，图标打开或没�
   const none = open([], null, null, null, null, null, { persisted: () => { throw new Error('不该问'); }, persist: () => {} }); await tick(); assert.equal(none.t('storageKeep'), ''); assert.deepEqual(none.errors, []);
 });
 test('市场总览：提醒线按类别，和发邮件的脚本是同一套', async () => {
-  const py = fs.readFileSync(path.join(__dirname, '..', 'assets_fetch.py'), 'utf8').match(/^ALERT_FROM = (\{.*\})/m)[1], from = JSON.parse(py.replace(/'/g, '"')); assert.deepEqual(from, { us: 50, crypto: 50, index: 75, cn: 75, other: 0 });
+  const py = fs.readFileSync(path.join(__dirname, '..', 'assets_fetch.py'), 'utf8').match(/^ALERT_FROM = (\{.*\})/m)[1], from = JSON.parse(py.replace(/'/g, '"')); assert.deepEqual(from, { us: 50, crypto: 50, index: 75, cn: 75, world: 75, theme: 75, metal: 0, other: 0 });
   const kinds = Object.keys(from), scores = [49, 50, 74, 75, 99, 100], list = kinds.flatMap(k => scores.map(n => asset({ id: k + n, name: k + '-' + n + '-', kind: k, score: n })));
   const p = open([], rules({ plan: { pct: [1, 2, 3], note: '' } }), null, { assets: board(...list) }); await tick(); p.tab('scan');
   for (const row of p.d.querySelectorAll('#asMain .as-row')) { const [k, n] = row.textContent.split('-'), on = from[k] && n >= from[k], bar = row.querySelector('.as-bar'); assert.equal(bar.className, 'as-bar' + (!on ? '' : n >= 75 ? ' hit' : ' near'), k + n); assert.equal(bar.querySelectorAll('b').length, from[k] === 50 ? 2 : from[k] ? 1 : 0, k); assert.equal(p.t('asHead').includes(k + '-' + n + '-'), !!on, k + n); }
@@ -470,4 +470,99 @@ test('每个分段切换按钮都接了代码', () => {
 test('持仓卡片里的代码和板块会被转义', () => {
   const bad = '<img src=x>', p = open([pos({ code: bad, sector: bad }), pos({ code: 'BBB', sector: bad, market: 'A', currency: 'CNY' })]); p.tab('portfolio'); p.tab('cockpit'); p.tab('market');
   assert.equal(p.d.querySelectorAll('img[src="x"]').length, 0); assert.deepEqual(p.errors, []);
+});
+
+// ---- 欧元持仓、各市场占比 ----
+const euPx = o => Object.assign({ date: day(-1), generated_at: new Date().toISOString(), px: { AAA: 100, IUSV: 90 }, late: {}, splits: {}, spy: {}, fx: { USD: 1.1, CNY: 7.7, KRW: 1540, date: day(-1) },
+  eu: { date: day(-1), generated_at: new Date().toISOString(), px: { SXR8: 750, IUSV: 2.5, '2B7D': 10, BITC: 44 }, late: {}, splits: {}, isin: { IE00B5BMR087: 'SXR8', IE00BD8PGZ49: 'IUSV' } } }, o);
+const eur = o => pos(Object.assign({ code: 'SXR8', currency: 'EUR', entry: 700, stop: 600, shares: 2 }, o));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const paste = (p, text) => { p.tab('portfolio'); p.set('hi_text', text); p.click('btnHiRead'); };
+
+test('欧元持仓：自动填价只用欧元那份，折成美元算占比，成交算笔数', async () => {
+  const p = open([pos({ code: 'AAA' }), pos({ code: 'IUSV', entry: 80 }), eur({ openDate: today }), eur({ code: 'IUSV', entry: 2, stop: 1, shares: 100 })], rules({ targets: [{ code: 'AAA', pct: 40 }, { code: 'SXR8', pct: 60 }], cashEur: 100 }), null, euPx());
+  await wait(60); p.tab('lowfreq');
+  const val = k => p.d.querySelector(`[data-lfprice="${k}"]`).value;
+  assert.deepEqual([val('SXR8'), val('IUSV'), val('IUSV€')], ['750', '90', '2.5']);   // 同名代码各用各的价
+  assert.equal(p.t('lf_monthTrades'), '1 / 2');
+  p.click('btnLfPrices');
+  assert.equal(p.t('lf_total'), '$3,935');     // 1000+900+(1500+250+100)*1.1
+  assert.match(p.t('lfRows'), /SXR8.*现 41\.9%/); assert.match(p.t('lfRows'), /可补 €55/);
+  assert.match(p.t('lfFxNote'), /1 欧元 = 1\.1000 美元/); assert.deepEqual(p.errors, []);
+});
+test('欧元止损、拆股和卖出后回看', async () => {
+  const p = open([eur({ stop: 760 }), eur({ code: '2B7D', entry: 100, stop: 90, shares: 5 }), eur({ status: 'closed', closePrice: 600, closeDate: day(-30) })], rules({ targets: [] }), null, euPx({ eu: Object.assign(euPx().eu, { splits: { '2B7D': [[day(-20), 10, 1]] } }) }));
+  await wait(60); p.tab('lowfreq');
+  assert.match(p.t('lfStopRows'), /SXR8现 €750\.00 · 止损 €760\.00/);
+  assert.match(p.t('lfSplitRows'), /5 股 × €100\.00 → 50 股 × €10\.00/);
+  assert.match(p.t('lfSold'), /卖出后 \+25\.0%/); assert.doesNotMatch(p.t('lfSold'), /标普 [+-]\d/);
+});
+test('计算器：输入欧洲代码换成欧元，买卖只动欧元现金，删掉还原', async () => {
+  const p = open([], rules({ cash: 500, cashEur: 2000 }), null, euPx()); await wait(60); p.tab('calc');
+  p.d.querySelector('#marketSeg [data-market="nonA"]').click();
+  p.set('in_code', 'SXR8'); p.d.getElementById('in_code').dispatchEvent(new p.w.Event('change'));
+  assert.equal(p.d.getElementById('buyCurrencySel').value, 'EUR');
+  p.set('in_entry', 750); p.set('in_shares', 2); p.set('in_fee', 3); p.click('btnQuickAdd');
+  assert.deepEqual([p.lf().cash, p.lf().cashEur], [500, 497]);
+  const saved = () => JSON.parse(p.w.localStorage.getItem('pwrt_positions')); assert.equal(saved()[0].currency, 'EUR');
+  p.w.confirm = () => true; p.tab('portfolio'); p.d.querySelector('#portfolioBucketSeg [data-bucket="nonA"]').click(); p.d.querySelector('#portfolioList [data-del], [data-del]').click();
+  assert.deepEqual([p.lf().cash, p.lf().cashEur], [500, 2000]);
+});
+test('欧元现金：新增分币种记，流水折成美元；算成负的不让完成', async () => {
+  const p = open([], rules({ targets: [], cash: 100, cashEur: -50 }), null, euPx()); await wait(60); p.tab('lowfreq');
+  assert.match(p.t('lfStatus'), /欧元现金算出来是负的/);
+  p.click('btnLfDone'); assert.equal(p.lf().history.length, 0);
+  p.set('lf_contribEur', 150); p.click('btnLfDone');
+  const l = p.lf(); assert.deepEqual([l.cash, l.cashEur, l.contribEur, l.cashEurAt], [100, 100, 0, today]);
+  assert.ok(Math.abs(l.history[0].flow - 165) < 1e-6 && Math.abs(l.history[0].total - 210) < 1e-6);
+});
+test('导入欧元持仓：币种列、ISIN、西班牙数字、行末 EUR 都认，分不清的不猜', async () => {
+  const p = open([], rules({ cash: 500, cashEur: 5000 }), null, euPx()); await wait(60);
+  paste(p, 'Symbol,Quantity,Cost Price,Currency\nSXR8,2,700,EUR\nAAA,1,90,USD\nHHH,3,5,HKD');
+  assert.match(p.t('hi_preview'), /没看懂 1 行/); assert.match(p.t('hi_preview'), /SXR80 → 2 股/); assert.match(p.t('hi_preview'), /买入价 €/);
+  p.d.getElementById('hi_moveCash').checked = true; p.click('btnHiApply');
+  assert.deepEqual([p.lf().cash, p.lf().cashEur], [410, 3600]);
+  p.click('btnHiUndo'); assert.deepEqual([p.lf().cash, p.lf().cashEur], [500, 5000]);
+  const deals = () => [...p.d.querySelectorAll('[data-hideal]')].map(x => x.value);
+  paste(p, 'ISIN;Quantity;Cost Price;Price\nIE00B5BMR087;1.000;700,5;1.514,40'); assert.match(p.t('hi_preview'), /SXR80 → 1,000 股/); assert.deepEqual(deals(), ['700.5']);
+  paste(p, '2B7D 10 13,304\nSXR8.DE 1 755,94 €\nIUSV 5 2,5513 EUR\n欧元现金 1200'); assert.deepEqual(deals(), ['13.304', '755.94', '2.5513']); assert.match(p.t('hi_preview'), /欧元现金改为 €1,200/);
+  paste(p, 'IUSV 5 80\nAAA 1 90'); assert.match(p.t('hi_preview'), /没看懂 1 行.*IUSV.*行末加 EUR 或 USD/);
+  paste(p, 'IUSV 5 80 USD'); assert.match(p.t('hi_preview'), /买入价 \$/);
+});
+test('导入欧元成交：盈亏按欧元记，年度盈亏单列欧元', async () => {
+  const p = open([], rules(), null, euPx()); await wait(60);
+  paste(p, `Symbol,Date/Time,Quantity,Price,Commission,Side,Currency\nSXR8,${day(-40)},3,700,1,BUY,EUR\nSXR8,${day(-10)},1,740,1,SELL,EUR\nAAA,${day(-9)},1,90,0,BUY,USD`);
+  assert.match(p.t('hi_preview'), /SXR8.*导入后 2 股.*已实现 \+€38\.67/); p.click('btnHiApply');
+  const a = JSON.parse(p.w.localStorage.getItem('pwrt_positions')); assert.deepEqual(a.map(x => x.code + x.currency + x.shares).sort(), ['AAAUSD1', 'SXR8EUR1', 'SXR8EUR2']);
+  paste(p, `${day(-5)} 2B7D 买入 1.000 10,388 1,5 EUR`); p.click('btnHiApply');
+  const b = JSON.parse(p.w.localStorage.getItem('pwrt_positions')).find(x => x.code === '2B7D'); assert.deepEqual([b.entry, b.buyFee], [10.388, 1.5]);
+});
+test('月检列出各市场占比：A 股、韩股只看分布，不进目标占比，没核对的手填价不算更新', async () => {
+  const old = new Date(Date.now() - 20 * 864e5).toISOString();
+  const p = open([pos({ code: 'AAA' }), eur({ shares: 1, entry: 1000, currentPrice: 1000, priceUpdatedAt: new Date(Date.now() + 1e5).toISOString() }), pos({ code: '600519', market: 'A', currency: 'CNY', entry: 70, shares: 100 }), pos({ code: '005930', currency: 'KRW', entry: 70000, shares: 20, currentPrice: 70000, priceUpdatedAt: old })], rules({ targets: [], cash: 900 }), null, euPx());
+  await wait(60); p.tab('lowfreq');
+  const m = p.t('lfMarkets'); assert.equal(p.t('lf_total'), '$3,000'); assert.match(m, /全部约 \$5,000/);
+  for (const x of ['美股20.0%', '欧洲产品22.0%', 'A 股20.0%', '韩股20.0%', '美元和欧元现金18.0%']) assert.ok(m.includes(x), x + ' ← ' + m);
+  assert.match(m, /600519100 股 · ¥7,000 · 20\.0%/); assert.doesNotMatch(p.t('lfRows'), /600519|005930/);
+  assert.match(p.t('lfPriceOthers'), /2 只.*价格超过 7 天/);
+  const kr = () => JSON.parse(p.w.localStorage.getItem('pwrt_positions')).find(x => x.currency === 'KRW');
+  p.click('btnLfPrices'); assert.equal(kr().priceUpdatedAt, old);
+  p.d.querySelector('[data-lfprice="KRW:005930"]').value = 77000; p.click('btnLfPrices'); assert.equal(kr().currentPrice, 77000);
+  p.set('lf_targets', '600519 20'); p.click('btnLfSave'); assert.equal(p.lf().targets.length, 0);
+});
+test('全球市场：分组显示，单独跌和全球一起跌说法不同，白银只显示', async () => {
+  const list = o => ({ assets: board(asset({ id: '^GSPC', name: '标普 500', kind: 'index', down: 2, score: 5 }), asset({ id: 'EIDO', name: '印尼', group: '全球市场', kind: 'world', score: 84 }), asset({ id: 'SI=F', name: '白银', group: '主题和商品', kind: 'metal', score: 85 })) });
+  const p = open([], rules(), null, list()); await wait(60); p.tab('scan');
+  assert.match(p.t('asHead'), /到了五年一遇：印尼股市 84。/); assert.doesNotMatch(p.t('asHead'), /白银/);
+  assert.match(p.t('asWorldHead'), /全球市场 1 个 · 1 个到了提醒线/); assert.match(p.t('asWorld'), /主要是它自己在跌.*21 次.*8 次是亏的/); assert.match(p.t('asTheme'), /只显示，不提醒/);
+  assert.equal(p.d.getElementById('asCn').parentNode.style.display, 'none'); assert.deepEqual(p.errors, []);
+  const d = list(); d.assets.list[0].down = 30; const q = open([], rules(), null, d); await wait(60); assert.match(q.t('asWorld'), /全球一起跌.*32 次/);
+});
+test('盈透代码：交易所代码、ISIN 都换成盈透的，和美股同名的不猜', async () => {
+  const px = euPx(); px.eu.px = { HIDD: 32.4, SMH: 80.6, BITCEUR: 44 }; px.eu.isin = { IE00B46G8275: 'HIDD' }; px.eu.alt = { H4ZT: 'HIDD', VVSM: 'SMH', BITC: 'BITCEUR' };
+  const p = open([], rules(), null, px); await wait(60);
+  for (const a of ['H4ZT 3 30', 'HIDD 3 30', 'IE00B46G8275 3 30', 'H4ZT.DE 3 30', 'HIDD 3 30 EUR']) { paste(p, a); assert.match(p.t('hi_preview'), /HIDD0 → 3 股.*买入价 €/, a); }
+  paste(p, 'SMH 1 80 EUR'); assert.match(p.t('hi_preview'), /买入价 €/); paste(p, 'SMH 1 300 USD'); assert.match(p.t('hi_preview'), /买入价 \$/);
+  paste(p, 'SMH 1 80\nBITC 1 44\nAAA 1 90'); assert.match(p.t('hi_preview'), /没看懂 2 行/);
+  paste(p, 'BITC 1 44 EUR'); assert.match(p.t('hi_preview'), /BITCEUR0 → 1 股/); assert.deepEqual(p.errors, []);
 });

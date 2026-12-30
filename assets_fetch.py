@@ -27,7 +27,7 @@ BACKTEST = os.path.join(ROOT, 'data', 'assets-backtest.json')
 YEAR, LEVELS, SCORES = 365.25, (3, 5, 10), (50, 75, 100)
 # 从几分起提醒，按类别定（Easton 2026-12-30）。回测里 50 分只对美股行业有用；黄金、美元、国债到了线之后反而比平常差，所以只显示不提醒（0）。
 # 标普 500 和沪深 300 用自己的线，见 market_score.py。页面 index.html 里的 AS_FROM 要和这里一样，测试会对。
-ALERT_FROM = {'us': 50, 'crypto': 50, 'index': 75, 'cn': 75, 'other': 0}
+ALERT_FROM = {'us': 50, 'crypto': 50, 'index': 75, 'cn': 75, 'world': 75, 'theme': 75, 'metal': 0, 'other': 0}
 # 代码、名称、分组、回测归类
 ASSETS = [
     ('^GSPC', '标普 500', '主要', 'index'), ('^NDX', '纳斯达克 100', '主要', 'index'), ('000300', '沪深 300', '主要', 'index'), ('^HSI', '恒生指数', '主要', 'index'),
@@ -39,6 +39,13 @@ ASSETS = [
     ('000993', '信息技术', 'A 股行业', 'cn'), ('000994', '通信', 'A 股行业', 'cn'), ('000989', '可选消费', 'A 股行业', 'cn'), ('000990', '主要消费', 'A 股行业', 'cn'),
     ('000991', '医药', 'A 股行业', 'cn'), ('399986', '银行', 'A 股行业', 'cn'), ('931775', '房地产', 'A 股行业', 'cn'), ('000988', '工业', 'A 股行业', 'cn'),
     ('000987', '原材料', 'A 股行业', 'cn'), ('000986', '能源', 'A 股行业', 'cn'), ('000995', '公用事业', 'A 股行业', 'cn'), ('399967', '军工', 'A 股行业', 'cn'),
+    # 全球市场用美国上市的单一国家基金打分（美元，含股息）。只收欧洲买得到对应产品（规模 1 亿欧元以上）、历史满 14 年的，见 README「全球市场」
+    ('EWJ', '日本', '全球市场', 'world'), ('EWY', '韩国', '全球市场', 'world'), ('EWT', '台湾', '全球市场', 'world'), ('INDA', '印度', '全球市场', 'world'),
+    ('EIDO', '印尼', '全球市场', 'world'), ('VNM', '越南', '全球市场', 'world'), ('THD', '泰国', '全球市场', 'world'), ('EWZ', '巴西', '全球市场', 'world'),
+    ('EWW', '墨西哥', '全球市场', 'world'), ('EZA', '南非', '全球市场', 'world'), ('EPOL', '波兰', '全球市场', 'world'), ('EWU', '英国', '全球市场', 'world'),
+    ('EWC', '加拿大', '全球市场', 'world'), ('EWA', '澳大利亚', '全球市场', 'world'), ('VGK', '欧洲', '全球市场', 'world'), ('EEM', '新兴市场', '全球市场', 'world'),
+    ('SOXX', '半导体', '主题和商品', 'theme'), ('IWM', '美国小盘股', '主题和商品', 'theme'), ('IBB', '生物科技', '主题和商品', 'theme'), ('GDX', '金矿股', '主题和商品', 'theme'),
+    ('ICLN', '清洁能源', '主题和商品', 'theme'), ('URA', '铀矿股', '主题和商品', 'theme'), ('SI=F', '白银', '主题和商品', 'metal'), ('PL=F', '铂金', '主题和商品', 'metal'),
 ]
 
 
@@ -332,7 +339,7 @@ def live(assets, days=7):
 
 
 def label(x):
-    return ('A 股' if x['kind'] == 'cn' else '美股' if x['kind'] == 'us' else '') + x['name']
+    return ('A 股' if x['kind'] == 'cn' else '美股' if x['kind'] == 'us' else '') + x['name'] + ('股市' if x['kind'] == 'world' else '')
 
 
 def refresh():
@@ -409,7 +416,7 @@ def backtest():
 
     def pct(v):
         return round(100 * sum(v) / len(v)) if v else None
-    for kind in ('index', 'us', 'cn', 'other', 'all'):
+    for kind in ('index', 'us', 'cn', 'world', 'theme', 'metal', 'other', 'all'):
         for key in done[0][1]:
             h = [x for k, r in done if kind in (k, 'all') for x in r[key]]
             y1, y3, dip = [x for x in h if x[0] is not None], [x for x in h if x[2] is not None], sorted(x[4] for x in h if x[4] is not None)
