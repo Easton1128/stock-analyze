@@ -55,10 +55,7 @@ test('保存现价同步到同代码所有批次；完成月检后推到下次',
   assert.deepEqual(JSON.parse(p.w.localStorage.getItem('pwrt_positions')).map(x => x.currentPrice), [120, 120]); assert.equal(p.t('lf_total'), '$2,400');
   p.click('btnLfDone'); assert.equal(p.lf().lastReview, today); assert.match(p.t('lfStatus'), /今天不用操作/);
 });
-test('规则不进入 GitHub 同步内容，摘要不含金额', () => {
-  const sync = html.slice(html.indexOf('var GH_CFG_KEY'), html.indexOf("getElementById('btnGhTokenToggle')")); // 整段同步代码
-  assert.ok(sync.length > 5000); assert.doesNotMatch(sync, /lfWithRules|lowfreq|\blf\./);
-  assert.equal((html.match(/lfWithRules\(buildExportPayload\(\)\)/g) || []).length, 3, '只有分享、下载、复制三种备份带规则');
+test('规则不混进设置，摘要不含金额', () => {
   const p = open([pos({ code: 'AAA' })], rules({ cash: 777 })); assert.doesNotMatch(p.w.localStorage.getItem('pwrt_settings') || '', /777|lowfreq/);
   let copied = ''; Object.defineProperty(p.w.navigator, 'clipboard', { value: { writeText: s => { copied = s; return Promise.resolve(); } } });
   p.click('btnLfCopy'); assert.match(copied, /AAA 现/); assert.doesNotMatch(copied, /777|\$/); assert.ok(copied.length < 400);
@@ -593,4 +590,54 @@ test('本机盈透取数的文件：成交、欧洲 ISIN、股数和现金一次
   assert.match(p.t('hi_preview'), /和券商持仓的股数一致/); assert.match(p.t('hi_preview'), /现金和券商不一样.*美元现金改为 \$730\.10.*欧元现金改为 €1,200\.46/); p.click('btnHiApply');
   assert.deepEqual([p.lf().cash, p.lf().cashEur], [730.1, 1200.46]); assert.deepEqual(stored(p).map(x => [x.code, x.currency, x.shares, x.buyFee]).sort(), [['AAA', 'USD', 3, 1], ['HIDD', 'EUR', 10, 1.25]]);
   const t2 = await feed(p, csv); p.click('btnHiApply'); assert.match(p.t('hi_preview'), /股数一致/); assert.doesNotMatch(p.t('hi_preview'), /现金和券商不一样/); assert.deepEqual(p.errors, []);
+});
+
+// ---------- 多设备同步（假的 GitHub，几台设备共用一份云端） ----------
+function hub(isPrivate = true) {
+  const h = { file: null, n: 0, puts: 0, down: false };
+  h.reply = (url, o = {}) => {
+    if (h.down) return Promise.reject(new Error('断网'));
+    const ok = (json, status = 200) => Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(json) });
+    if (!url.includes('/contents/')) return ok({ private: isPrivate });
+    if (o.method !== 'PUT') return h.file ? ok(h.file) : ok({ message: 'Not Found' }, 404);
+    const b = JSON.parse(o.body); if (h.file && b.sha !== h.file.sha) return ok({ message: 'conflict' }, 409);
+    h.puts++; h.file = { sha: 'v' + (++h.n), content: b.content }; return ok({ content: { sha: h.file.sha } });
+  };
+  h.data = () => JSON.parse(Buffer.from(h.file.content, 'base64').toString('utf8'));
+  return h;
+}
+const wait2 = ms => new Promise(r => setTimeout(r, ms));
+async function device(h, positions, lf, saved, auto = true) {
+  const p = open(positions, lf, null, null, null, null, null, Object.assign({ pwrt_ghsync_cfg: JSON.stringify({ token: 'T', autoSync: auto }) }, saved));
+  const old = p.w.fetch; p.w.fetch = (u, o) => String(u).startsWith('https://api.github.com/') ? h.reply(String(u), o) : old(u, o);
+  p.show = async () => { p.w.eval("Date.now = (f => () => f() + 120000 * (window.__k = (window.__k || 0) + 1))(Date.now)"); p.d.dispatchEvent(new p.w.Event('visibilitychange')); await wait2(40); };
+  p.ask = () => p.d.getElementById('customConfirmOverlay').style.display !== 'none'; p.codes = () => JSON.parse(p.w.localStorage.getItem('pwrt_positions')).map(x => x.code);
+  p.reopen = (x) => { const keep = {}; for (let i = 0; i < p.w.localStorage.length; i++) { const k = p.w.localStorage.key(i); keep[k] = p.w.localStorage.getItem(k); } return device(h, JSON.parse(keep.pwrt_positions), null, keep); };
+  Object.defineProperty(p.d, 'visibilityState', { value: 'visible', configurable: true }); await wait2(20); return p;
+}
+test('同步：现金、预案、月检记录一起过去；拉取后不回传，重开不误报', async () => {
+  const h = hub(), a = await device(h, [pos({ id: 'a', code: 'AAA' })], rules({ cash: 777, plan: { pct: [10, 40, 60], cap: 60, solo: 50, note: '备忘' }, history: [{ date: day(-30), total: 1 }] }));
+  await a.show(); assert.equal(h.puts, 1); assert.equal(h.data().lowfreq.cash, 777); assert.doesNotMatch(JSON.stringify(h.data()), /"T"|token/, '令牌不上传');
+  const b = await device(h, [], null); await b.show(); assert.ok(b.ask(), '新设备打开就问要不要拉取'); assert.equal(h.puts, 1);
+  b.click('customConfirmOk'); await wait2(1700); assert.deepEqual(b.codes(), ['AAA']); assert.deepEqual([b.lf().cash, b.lf().plan.cap, b.lf().plan.note], [777, 60, '备忘']); assert.equal(h.puts, 1, '拉取后不回传');
+  const b2 = await b.reopen(); await b2.show(); assert.equal(b2.ask(), false); assert.equal(h.puts, 1); assert.match(b2.t('ghSyncStatus'), /已是最新/);
+  const a2 = await a.reopen(); await a2.show(); assert.equal(a2.ask(), false); assert.equal(h.puts, 1); assert.deepEqual([a, b, a2, b2].flatMap(x => x.errors), []);
+});
+test('同步：一台改完自动上传，另一台切回来就提示；两边都改过不会悄悄盖掉', async () => {
+  const h = hub(), a = await device(h, [pos({ code: 'AAA' })], rules({ cash: 100 })); await a.show();
+  const b = await device(h, [], null); await b.show(); b.click('customConfirmOk'); await wait2(20);
+  a.set('as_p75', '40'); a.click('btnAsPlan'); await wait2(1700); assert.equal(h.puts, 2, '只改预案也会上传'); assert.equal(h.data().lowfreq.plan.pct[1], 40);
+  b.set('as_note', 'B 的改动'); b.click('btnAsPlan'); await wait2(1700); assert.equal(h.puts, 2, '云端更新过，自动上传停下'); assert.match(b.t('ghConflictWarning'), /已暂停/);
+  await b.show(); assert.ok(b.ask()); assert.match(b.t('customConfirmMsg'), /没上传的改动，会被盖掉/); b.click('customConfirmCancel'); await wait2(20); assert.equal(b.lf().plan.note, 'B 的改动');
+  await b.show(); assert.equal(b.ask(), false, '同一版只问一次');
+  b.click('btnGhPush'); await wait2(30); assert.ok(b.ask()); b.click('customConfirmOk'); await wait2(30); assert.equal(h.data().lowfreq.plan.note, 'B 的改动'); assert.equal(b.d.getElementById('ghConflictWarning').style.display, 'none');
+  assert.deepEqual(a.errors.concat(b.errors), []);
+});
+test('同步：公开仓库拒传，新设备没拉取过不能上传，断网恢复后补传，空设备不会先传', async () => {
+  const pub = hub(false), a = await device(pub, [pos({ code: 'AAA' })], rules()); await a.show(); a.click('btnGhPush'); await wait2(30); assert.equal(pub.puts, 0); assert.match(a.t('ghSyncStatus'), /公开仓库.*拒绝/);
+  const h = hub(), empty = await device(h, [], null); await empty.show(); assert.equal(h.puts, 0);
+  const b = await device(h, [pos({ code: 'BBB' })], rules()); await b.show(); assert.equal(h.puts, 1);
+  const c = await device(h, [pos({ code: 'CCC' })], rules(), null, false); c.click('btnGhPush'); await wait2(30); assert.equal(h.puts, 1); assert.match(c.t('ghSyncStatus'), /先从云端拉取一次/);
+  h.down = true; b.set('as_note', '断网时写的'); b.click('btnAsPlan'); await wait2(1700); assert.equal(h.puts, 1); h.down = false; await b.show(); assert.equal(h.data().lowfreq.plan.note, '断网时写的');
+  const old = open([], null, null, null, null, null, null, { pwrt_ghsync_cfg: JSON.stringify({ repo: 'stock-analyze', path: 'data/sync.json', token: 'T' }) }); assert.deepEqual([old.d.getElementById('gh_repo').value, old.d.getElementById('gh_path').value], ['stock-sync-private', 'sync.json'], '旧设置换掉公开仓库');
 });

@@ -991,9 +991,9 @@
   </div>
 
   <div class="card">
-    <div class="card-title">GitHub 云同步 <span class="tag">Contents API · Fine-grained PAT</span></div>
+    <div class="card-title">多设备同步 <span class="tag">GitHub 私有仓库</span></div>
     <div class="helper" style="margin-bottom:10px;">
-      去 GitHub → Settings → Developer settings → Fine-grained tokens 新建一个令牌，仓库范围选中本仓库，权限勾选 <b style="color:var(--text-1);">Contents: Read and write</b> 即可（不需要其他权限）。令牌只保存在<b style="color:var(--text-1);">本机浏览器 localStorage</b>，不会经过任何第三方服务器，点击下面按钮时会直接请求 api.github.com。多台设备填入同一仓库信息、各自粘贴自己的令牌，即可互相同步。
+      每台设备粘贴一次令牌，打开自动同步：改动后自动上传，打开时云端较新会提醒你拉取。持仓、现金、预案和月检记录都会同步。令牌在 GitHub → Settings → Developer settings → Fine-grained tokens 生成，只选下面这一个仓库，权限只给 <b style="color:var(--text-1);">Contents: Read and write</b>。令牌只存在这台设备的浏览器里，不会一起同步。
     </div>
     <div class="field">
       <label>Fine-grained PAT 令牌</label>
@@ -1004,20 +1004,20 @@
     </div>
     <div class="row2">
       <div class="field"><label>仓库所有者</label><input type="text" id="gh_owner" value="Easton1128"></div>
-      <div class="field"><label>仓库名</label><input type="text" id="gh_repo" value="stock-analyze"></div>
+      <div class="field"><label>仓库名</label><input type="text" id="gh_repo" value="stock-sync-private"></div>
     </div>
     <div class="row2">
       <div class="field"><label>分支</label><input type="text" id="gh_branch" value="main"></div>
-      <div class="field"><label>文件路径</label><input type="text" id="gh_path" value="data/sync.json"></div>
+      <div class="field"><label>文件路径</label><input type="text" id="gh_path" value="sync.json"></div>
     </div>
-    <div class="helper" id="ghPublicNote" style="margin-bottom:8px; color:var(--warn);">注意：stock-analyze 是公开仓库。上传后，任何人都能打开 data/sync.json，看到你的持仓、成本和资金设置。不想公开就用上面的“导出文件”，不要上传，也不要打开自动同步。</div>
+    <div class="helper" id="ghPublicNote" style="margin-bottom:8px;">只能传到私有仓库，公开仓库会拒绝上传。新设备要先拉取一次。两台设备同时改，只能留一份，不会合并。</div>
     <div class="btn-row" style="margin-top:4px;">
-      <button class="btn secondary" id="btnGhPull">↓ 从GitHub拉取（覆盖本机）</button>
-      <button class="btn" id="btnGhPush">↑ 上传到GitHub（覆盖云端）</button>
+      <button class="btn secondary" id="btnGhPull">↓ 从云端拉取（覆盖本机）</button>
+      <button class="btn" id="btnGhPush">↑ 上传到云端</button>
     </div>
     <label style="display:flex; align-items:center; gap:8px; margin-top:12px; font-size:12.5px; color:var(--text-2); cursor:pointer;">
       <input type="checkbox" id="gh_autosync" style="width:16px; height:16px; margin:0; flex-shrink:0;">
-      启用自动同步：每次确认买卖后，在后台静默推送到GitHub，不用再记得手动点"上传"
+      自动同步：改动后自动上传，打开时检查云端有没有更新
     </label>
     <div id="ghConflictWarning" style="display:none; margin-top:8px;"></div>
     <div class="helper" id="ghSyncStatus" style="margin-top:8px;">尚未同步。</div>
@@ -1726,7 +1726,7 @@ setTimeout(function(){
     var payload = JSON.stringify(state.settings);
     if(saveSettingsTimer) clearTimeout(saveSettingsTimer);
     saveSettingsTimer = null;
-    var doSave = function(){ saveSettingsTimer = null; lsSet('settings', payload); cloudPush(); };
+    var doSave = function(){ saveSettingsTimer = null; lsSet('settings', payload); cloudPush(); ghAutoPush(); };
     if(immediate) doSave(); else saveSettingsTimer = setTimeout(doSave, 400);
   }
   function savePositions(){
@@ -1742,7 +1742,7 @@ setTimeout(function(){
     if(cloudPushTimer){ clearTimeout(cloudPushTimer); cloudPushTimer=null; cloudPush(true); }
   }
   window.addEventListener('beforeunload', flushPendingSaves);
-  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') flushPendingSaves(); });
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') flushPendingSaves(); else ghCheck(); });
   window.addEventListener('pagehide', flushPendingSaves);
   // 同时开着两个窗口（桌面图标和浏览器各一个）时，那边一保存，这边马上换成新数据，
   // 否则在旧窗口随手点一下，就会用旧数据盖掉那边刚记的买卖
@@ -3999,26 +3999,29 @@ setTimeout(function(){
   }
 
   // ================= GitHub 云同步（新增，最小侵入：只新增函数与UI绑定，不改动任何既有函数/存储结构） =================
-  // 数据格式复用既有的 buildExportPayload()（settings+positions+marketHistoryA+marketHistoryUS+exportedAt），
-  // 拉取后的写入复用既有的 applyImportedData()（格式校验+覆盖确认+落盘+刷新UI），完全对齐现有导入导出的安全逻辑。
+  // 内容和“保存备份”一样，拉取后走同一个导入流程（检查格式、确认、写入）。
+  // 判断谁新不靠时间，靠两样：云端文件的版本号（sha）和本机内容的指纹。都和上次同步时一样，就什么都不做。
   var GH_CFG_KEY = LS_PREFIX + 'ghsync_cfg'; // 独立key，不进入state/不随导出JSON外泄token
   var ghBusy = false;
-  var GH_LAST_SYNC_KEY = LS_PREFIX + 'ghsync_lastknown'; // 记录"上次成功同步时已知的云端updatedAt"，用于冲突检测
-  var ghAutoPushTimer = null;
-  var ghConflictPending = false; // 自动同步检测到冲突后置位，提醒用户手动处理，不再静默重试覆盖
+  var GH_LAST_KEY = LS_PREFIX + 'ghsync_last'; // 上次同步：{at:仓库文件, sha:云端版本, sig:本机内容指纹}
+  var ghAutoPushTimer = null, ghCheckedAt = 0, ghAsked = '';
+  var ghConflictPending = false;
 
-  function ghGetLastKnownCloudAt(){
-    try{ return localStorage.getItem(GH_LAST_SYNC_KEY) || ''; }catch(e){ return ''; }
-  }
-  function ghSetLastKnownCloudAt(ts){
-    try{ localStorage.setItem(GH_LAST_SYNC_KEY, ts||''); }catch(e){}
+  function ghWhere(cfg){ return [cfg.owner, cfg.repo, cfg.branch, cfg.path].join('/'); }
+  function ghLast(cfg){ try{ var v = JSON.parse(localStorage.getItem(GH_LAST_KEY)); return v && v.at===ghWhere(cfg) ? v : null; }catch(e){ return null; } }
+  function ghSetLast(cfg, sha, sig){ try{ localStorage.setItem(GH_LAST_KEY, JSON.stringify({ at:ghWhere(cfg), sha:sha, sig:sig })); }catch(e){} ghConflictPending = false; renderGhConflictWarning(); }
+  // 只看你自己改的东西；大盘历史每台设备都会自动更新，备份日期各记各的，不算改动
+  function ghSig(){
+    var t = JSON.stringify([state.settings, state.positions, Object.assign({}, lf, { lastBackup:'' })]), a = 5381, b = 52711;
+    for(var i=0; i<t.length; i++){ var c = t.charCodeAt(i); a = (a*33 ^ c)|0; b = (b*31 + c)|0; }
+    return t.length+'.'+(a>>>0)+'.'+(b>>>0);
   }
 
   function ghLoadConfig(){
-    var def = { owner:'Easton1128', repo:'stock-analyze', branch:'main', path:'data/sync.json', token:'', autoSync:false };
+    var def = { owner:'Easton1128', repo:'stock-sync-private', branch:'main', path:'sync.json', token:'', autoSync:false };
     try{
       var raw = localStorage.getItem(GH_CFG_KEY);
-      if(raw){ var saved = JSON.parse(raw); return Object.assign({}, def, saved); }
+      if(raw){ var saved = JSON.parse(raw); if(saved.repo==='stock-analyze'){ delete saved.repo; delete saved.path; } return Object.assign({}, def, saved); } // 旧设置指着公开仓库，换成私有的
     }catch(e){}
     return def;
   }
@@ -4054,11 +4057,12 @@ setTimeout(function(){
     var pathEncoded = String(cfg.path||'').split('/').filter(Boolean).map(encodeURIComponent).join('/');
     return 'https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+'/contents/'+pathEncoded;
   }
-  function ghRequest(cfg, method, body){
+  function ghRequest(cfg, method, body, repoOnly){
     if(!cfg.owner || !cfg.repo || !cfg.path){ return Promise.reject(new Error('请填写完整的仓库所有者/仓库名/文件路径')); }
     if(!cfg.token){ return Promise.reject(new Error('请先填写Fine-grained PAT令牌')); }
-    var url = ghApiUrl(cfg) + '?ref=' + encodeURIComponent(cfg.branch||'main') + '&_ts=' + Date.now();
+    var url = repoOnly ? ghApiUrl(cfg).split('/contents/')[0]+'?_ts='+Date.now() : ghApiUrl(cfg) + '?ref=' + encodeURIComponent(cfg.branch||'main') + '&_ts=' + Date.now();
     var opts = {
+      cache: 'no-store',
       method: method || 'GET',
       headers: {
         'Authorization': 'token ' + cfg.token,
@@ -4079,146 +4083,115 @@ setTimeout(function(){
   }
   function ghErrText(r){ return 'HTTP '+r.status+(r.json && r.json.message ? (' '+r.json.message) : ''); }
 
-  function ghCloudTimestampOf(jsonText){
-    try{ var parsed = JSON.parse(jsonText); return parsed.exportedAt || parsed.updatedAt || null; }catch(e){ return null; }
+  function ghFail(r){
+    if(r.status===401) return new Error('令牌无效或过期，重新生成一个');
+    if(r.status===403 || r.status===404) return new Error('打不开这个仓库：检查仓库名，令牌要选中它并给 Contents 读写权限');
+    return new Error(ghErrText(r));
   }
+  // 云端现在的文件：{sha, text}；还没有就是 null
+  function ghRemote(cfg){
+    return ghRequest(cfg, 'GET', null, true).then(function(r){
+      if(!r.ok) throw ghFail(r);
+      var isPrivate = r.json && r.json.private===true;
+      return ghRequest(cfg, 'GET').then(function(f){
+        if(f.status===404) return { isPrivate:isPrivate, file:null };
+        if(!f.ok) throw ghFail(f);
+        if(!f.json || !f.json.content) throw new Error('云端文件太大或是空的，读不出来');
+        return { isPrivate:isPrivate, file:{ sha:f.json.sha, text:ghB64DecodeUtf8(f.json.content) } };
+      });
+    });
+  }
+  function ghNow(){ return new Date().toLocaleString('zh-CN', { hour12:false }); }
   function renderGhConflictWarning(){
     var el = document.getElementById('ghConflictWarning');
     if(!el) return;
     if(ghConflictPending){
       el.style.display = 'block';
-      el.innerHTML = renderAlert({type:'danger', msg:'检测到GitHub云端有比"上次同步"更新的数据（可能来自其他设备的推送），自动同步已暂停，避免误覆盖。请先点"↓从GitHub拉取"查看云端内容，确认后再决定是否手动"↑上传"覆盖。'});
+      el.innerHTML = renderAlert({type:'danger', msg:'云端有别的设备传的新数据，自动上传已暂停。先点“从云端拉取”；确定要留本机这份，再点“上传到云端”。'});
     } else {
       el.style.display = 'none';
       el.innerHTML = '';
     }
   }
 
-  function ghPull(){
-    if(ghBusy) return;
+  // 同一时间只做一件同步；做完或出错都放开
+  function ghRun(work, quiet){
+    if(ghBusy) return Promise.resolve(false);
     ghBusy = true;
-    var cfg = ghReadUIConfig();
-    ghSetStatus('正在从 GitHub 拉取…');
-    ghRequest(cfg, 'GET').then(function(r){
-      ghBusy = false;
-      if(!r.ok){
-        if(r.status===404){ ghSetStatus('云端还没有同步文件（'+cfg.path+'），请先点"上传到GitHub"建立云端基线', true); }
-        else if(r.status===401 || r.status===403){ ghSetStatus('鉴权失败（'+r.status+'），请检查PAT令牌是否有效、是否已勾选该仓库的 Contents 读写权限', true); }
-        else { ghSetStatus('拉取失败：'+ghErrText(r), true); }
-        return;
-      }
-      var content;
-      try{ content = ghB64DecodeUtf8(r.json.content); }
-      catch(e){ ghSetStatus('拉取失败：云端文件解码出错', true); return; }
-      var cloudTs = ghCloudTimestampOf(content);
-      applyImportedData(content, 'GitHub云端（'+cfg.owner+'/'+cfg.repo+'）', function(ok){
-        if(ok){
-          if(cloudTs) ghSetLastKnownCloudAt(cloudTs);
-          ghConflictPending = false;
-          renderGhConflictWarning();
-        }
-        ghSetStatus(ok ? ('已从 GitHub 拉取并覆盖本机数据，'+nowIso().slice(0,19).replace('T',' ')) : '已取消拉取，或云端内容格式不符');
+    return work().catch(function(err){ ghSetStatus('没成功：'+(err && err.message || '网络不通'), !quiet); }).then(function(){ ghBusy = false; });
+  }
+  function ghAdopt(cfg, file, label){
+    return new Promise(function(resolve){
+      applyImportedData(file.text, label, function(ok){
+        if(ok){ ghSetLast(cfg, file.sha, ghSig()); ghSetStatus('已换成云端数据，'+ghNow()); }
+        else { var last = ghLast(cfg); ghConflictPending = !last || last.sha!==file.sha; renderGhConflictWarning(); ghSetStatus('没有拉取，本机数据没动'); }
+        resolve();
       });
-    }).catch(function(err){
-      ghBusy = false;
-      ghSetStatus('拉取失败（网络/跨域限制或令牌未填写）：'+(err && err.message || '未知错误'), true);
     });
   }
-
-  function ghPush(){
-    if(ghBusy) return;
-    ghBusy = true;
+  function ghUpload(cfg, file){
+    var sig = ghSig(), body = { message:'同步 '+nowIso(), content:ghB64EncodeUtf8(lfWithRules(buildExportPayload())), branch:cfg.branch||'main' };
+    if(file) body.sha = file.sha;
+    return ghRequest(cfg, 'PUT', body).then(function(r){
+      if(r.status===409 || r.status===422){ ghConflictPending = true; renderGhConflictWarning(); throw new Error('别的设备刚好也在上传，先从云端拉取'); }
+      if(!r.ok) throw ghFail(r);
+      ghSetLast(cfg, r.json.content.sha, sig); ghSetStatus('已上传，'+ghNow());
+      if(ghSig()!==sig) ghAutoPush(); // 上传途中又改了
+    });
+  }
+  function ghPull(){
     var cfg = ghReadUIConfig();
-    ghSetStatus('正在获取云端文件版本…');
-    ghRequest(cfg, 'GET').then(function(r){
-      var sha = (r.ok && r.json && r.json.sha) ? r.json.sha : undefined;
-      var cloudTs = r.ok ? ghCloudTimestampOf(ghB64DecodeUtf8(r.json.content||'')) : null;
-      var lastKnown = ghGetLastKnownCloudAt();
-      var hasConflict = !!(r.ok && cloudTs && lastKnown && cloudTs !== lastKnown);
-
-      function doPush(){
-        var payload = buildExportPayload();
-        var pushedAt = ghCloudTimestampOf(payload);
-        var body = { message: '风控终端云同步 '+nowIso(), content: ghB64EncodeUtf8(payload), branch: cfg.branch||'main' };
-        if(sha) body.sha = sha;
-        ghSetStatus('正在上传到 GitHub…');
-        return ghRequest(cfg, 'PUT', body).then(function(r2){
-          ghBusy = false;
-          if(!r2 || !r2.ok){
-            if(r2 && (r2.status===401 || r2.status===403)){ ghSetStatus('上传失败（'+r2.status+'），请检查PAT令牌权限（需要该仓库的 Contents 读写权限）', true); }
-            else if(r2 && r2.status===409){ ghSetStatus('上传失败：版本冲突（409），请先"从GitHub拉取"获取最新版本后重试', true); }
-            else { ghSetStatus('上传失败：'+(r2?ghErrText(r2):'未知错误'), true); }
-            return;
-          }
-          ghSetStatus('已上传到 GitHub（'+cfg.path+'），'+nowIso().slice(0,19).replace('T',' '));
-          toast('已同步到 GitHub');
-          if(pushedAt) ghSetLastKnownCloudAt(pushedAt);
-          ghConflictPending = false;
-          renderGhConflictWarning();
-        }).catch(function(err){
-          ghBusy = false;
-          ghSetStatus('上传失败（网络/跨域限制或令牌未填写）：'+(err && err.message || '未知错误'), true);
-        });
-      }
-
-      if(hasConflict){
-        ghBusy = false;
-        showConfirm('检测到云端数据比你上次同步时更新（可能是其他设备推送过），云端更新时间：'+String(cloudTs).slice(0,19).replace('T',' ')+'。\n\n继续上传将用本机数据覆盖云端这份较新的内容，云端那部分改动会丢失。\n\n确定要继续覆盖吗？建议先取消，点"↓从GitHub拉取"看看云端内容再决定。', function(){
-          ghBusy = true; doPush();
-        }, function(){
-          ghSetStatus('已取消上传，避免覆盖云端更新的数据。建议先"从GitHub拉取"查看云端内容。', true);
-        });
-        return;
-      }
-      doPush();
-    }).catch(function(err){
-      ghBusy = false;
-      ghSetStatus('上传失败（网络/跨域限制或令牌未填写）：'+(err && err.message || '未知错误'), true);
+    return ghRun(function(){
+      ghSetStatus('正在拉取…');
+      return ghRemote(cfg).then(function(r){
+        if(!r.file){ ghSetStatus('云端还没有数据，先在数据最全的那台设备上传', true); return; }
+        return ghAdopt(cfg, r.file, '云端');
+      });
     });
   }
-
-  // ---------------- GitHub 自动同步（每次确认买卖后静默触发） ----------------
-  // 设计原则：1) 必须显式勾选开关才生效，不默认打扰未配置/不需要的用户；
-  //           2) 检测到云端冲突时绝不静默覆盖，转为置位提醒，交由用户在设置页手动处理；
-  //           3) 网络/沙盒环境不可用时静默失败，不打断正常记账操作，不弹toast。
-  function ghAutoPush(){
-    var cfg = ghLoadConfig();
-    if(!cfg.autoSync || !cfg.token || !cfg.owner || !cfg.repo || !cfg.path) return;
-    if(ghAutoPushTimer) clearTimeout(ghAutoPushTimer);
-    ghAutoPushTimer = setTimeout(ghAutoPushNow, 1500);
+  function ghPush(){
+    var cfg = ghReadUIConfig();
+    return ghRun(function(){
+      ghSetStatus('正在上传…');
+      return ghRemote(cfg).then(function(r){
+        if(!r.isPrivate) throw new Error('这是公开仓库，别人能看到你的持仓，已拒绝上传');
+        var last = ghLast(cfg);
+        if(r.file && !last) throw new Error('这台设备还没同步过，先从云端拉取一次');
+        if(!r.file || last.sha===r.file.sha) return ghUpload(cfg, r.file).then(function(){ if(!ghConflictPending) toast('已上传'); });
+        return new Promise(function(resolve, reject){
+          showConfirm('云端有别的设备传的新数据。继续会用本机这份盖掉它。\n\n不确定就点取消，先从云端拉取。', function(){ ghUpload(cfg, r.file).then(resolve, reject); }, function(){ ghSetStatus('没有上传，云端没动'); resolve(); });
+        });
+      });
+    });
   }
-  function ghAutoPushNow(){
-    if(ghBusy) return; // 有手动同步正在进行，本轮自动同步跳过，避免并发请求互相打架
-    var cfg = ghLoadConfig();
-    if(!cfg.autoSync || !cfg.token || !cfg.owner || !cfg.repo || !cfg.path) return;
-    ghBusy = true;
-    ghRequest(cfg, 'GET').then(function(r){
-      var sha = (r.ok && r.json && r.json.sha) ? r.json.sha : undefined;
-      var cloudTs = r.ok ? ghCloudTimestampOf(ghB64DecodeUtf8(r.json.content||'')) : null;
-      var lastKnown = ghGetLastKnownCloudAt();
-      var hasConflict = !!(r.ok && cloudTs && lastKnown && cloudTs !== lastKnown);
-      if(hasConflict){
-        ghBusy = false;
-        ghConflictPending = true;
-        renderGhConflictWarning();
-        ghSetStatus('自动同步已暂停：检测到云端有其他设备更新过的数据，请在下方手动处理。', true);
-        return;
-      }
-      var payload = buildExportPayload();
-      var pushedAt = ghCloudTimestampOf(payload);
-      var body = { message: '风控终端自动同步 '+nowIso(), content: ghB64EncodeUtf8(payload), branch: cfg.branch||'main' };
-      if(sha) body.sha = sha;
-      return ghRequest(cfg, 'PUT', body).then(function(r2){
-        ghBusy = false;
-        if(r2 && r2.ok){
-          if(pushedAt) ghSetLastKnownCloudAt(pushedAt);
-          ghConflictPending = false;
-          renderGhConflictWarning();
-          ghSetStatus('已自动同步到 GitHub，'+nowIso().slice(0,19).replace('T',' '));
-        }
-        // 自动同步失败不打扰用户：仅静默更新设置页状态文字（如果用户当前正好在这个页面能看到），不弹toast、不中断操作
-      }).catch(function(){ ghBusy=false; });
-    }).catch(function(){ ghBusy=false; /* 网络不可用（如脱离浏览器的预览沙盒）时静默跳过，不影响正常记账 */ });
+  function ghReady(cfg){ return cfg.autoSync && cfg.token && cfg.owner && cfg.repo && cfg.path; }
+  function ghAutoPush(){
+    if(!ghReady(ghLoadConfig())) return;
+    if(ghAutoPushTimer) clearTimeout(ghAutoPushTimer);
+    ghAutoPushTimer = setTimeout(function(){ ghAutoPushTimer = null; if(ghBusy) ghAutoPush(); else ghSync(false); }, 1500);
+  }
+  // 自动同步：本机没改、云端没变就不动；只有本机改了就上传；云端变了就问（ask）或只提醒
+  function ghSync(ask){
+    var cfg = ghLoadConfig(); if(!ghReady(cfg)) return Promise.resolve();
+    var last = ghLast(cfg), dirty = !last || last.sig!==ghSig();
+    if(!dirty && !ask) return Promise.resolve();
+    return ghRun(function(){
+      return ghRemote(cfg).then(function(r){
+        if(!r.isPrivate) throw new Error('这是公开仓库，已拒绝同步');
+        if(!r.file && !state.positions.length){ ghSetStatus('云端还没有数据，先在数据最全的那台设备上传'); return; }
+        if(!r.file || (last && last.sha===r.file.sha)) return dirty ? ghUpload(cfg, r.file) : ghSetStatus('已是最新，'+ghNow());
+        ghConflictPending = true; renderGhConflictWarning(); ghSetStatus('云端有较新的数据，还没拉取', true);
+        if(ghAsked===r.file.sha || document.getElementById('customConfirmOverlay').style.display!=='none') return;
+        if(!ask){ toast('云端有较新的数据，到“设置”里拉取'); return; }
+        ghAsked = r.file.sha;
+        return ghAdopt(cfg, r.file, dirty ? '云端（别的设备更新过；本机也有没上传的改动，会被盖掉）' : '云端（别的设备更新过）');
+      });
+    }, true);
+  }
+  // 打开页面、从后台切回来时查一次，一分钟内不重复
+  function ghCheck(){
+    if(!storageReady || Date.now()-ghCheckedAt<60000) return;
+    ghCheckedAt = Date.now(); return ghSync(true);
   }
 
   (function bindGhSyncUI(){
@@ -4235,8 +4208,8 @@ setTimeout(function(){
       btnToggle.textContent = t.type==='password' ? '显示' : '隐藏';
     });
     if(autoEl) autoEl.addEventListener('change', function(){
-      ghReadUIConfig();
-      toast(autoEl.checked ? '已开启自动同步' : '已关闭自动同步');
+      ghReadUIConfig(); ghCheckedAt = 0;
+      toast(autoEl.checked ? '已开启自动同步' : '已关闭自动同步'); if(autoEl.checked) ghCheck();
     });
     ['gh_owner','gh_repo','gh_branch','gh_path','gh_token'].forEach(function(id){
       var el = document.getElementById(id);
@@ -4247,7 +4220,7 @@ setTimeout(function(){
   })();
 
   // ==================== 月检（低频模式） ====================
-  // 独立存一个键，不放进 state.settings：GitHub 同步会整体上传 settings，而同步仓库可能是公开的。
+  // 独立存一个键，不放进 state.settings。同步只传私有仓库，会带上这一份。
   var LF_DEFAULT = { targets:[], band:5, maxTrades:2, minHold:90, interval:30, cash:0, contrib:0, cashEur:0, contribEur:0, lastReview:'', saved:false, history:[] };
   var lf = lfLoad();
   function lfOn(){ return !!(lf && lf.saved); }
@@ -4271,7 +4244,7 @@ setTimeout(function(){
     };
   }
   function lfLoad(){ try{ return lfClean(JSON.parse(localStorage.getItem('pwrt_lowfreq'))); }catch(e){ return lfClean(LF_DEFAULT); } }
-  function lfStore(){ lsSet('lowfreq', JSON.stringify(lf)); }
+  function lfStore(){ lsSet('lowfreq', JSON.stringify(lf)); if(storageReady) ghAutoPush(); }
   function lfWithRules(payload){ var o = JSON.parse(payload); o.lowfreq = lf; return JSON.stringify(o); }
   function lfToday(){ var d = new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
   function lfDays(a, b){ return Math.round((Date.parse(b+'T00:00:00Z') - Date.parse(a+'T00:00:00Z'))/86400000); }
@@ -5476,7 +5449,7 @@ setTimeout(function(){
   loadAssets();
   fillPlan();
   loadOpportunity();
-  loadPrices(); keepStorage();
+  loadPrices(); keepStorage(); ghCheck();
   loadMarketHistoryA();
   loadMarketHistoryUS();
   loadAutoMarketData();
