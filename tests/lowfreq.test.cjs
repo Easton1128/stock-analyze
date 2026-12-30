@@ -8,7 +8,7 @@ const pos = o => Object.assign({ id: 'x' + Math.random(), market: 'nonA', curren
 function open(positions, lf, opp, px, pxA, settings, storage) {
   const errors = [], calls = [];
   const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/', pretendToBeVisual: true, beforeParse(w) {
-    w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (px && px.assets && String(a[0]).includes('assets.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.assets) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
+    w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (px && px.assets && String(a[0]).includes('assets.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.assets) }); if (px && px.auto && String(a[0]).includes('market-auto.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.auto) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
     w.addEventListener('error', e => errors.push(e.message));
     if (storage) Object.defineProperty(w.navigator, 'storage', { value: storage });
     w.localStorage.setItem('pwrt_positions', JSON.stringify(positions));
@@ -68,8 +68,7 @@ test('代码里的 HTML 会被转义', () => {
 
 // ---------- 防黑屏、首页、标签、指数对比、机会页 ----------
 const tick = () => new Promise(r => setTimeout(r, 30));
-const opp = o => Object.assign({ errors: [], market: { score: 23, tier: '平常', parts: [10, 4, 9], drawdown: 6, vix5: 18.9, sectorsBelow: 4, sectorsTotal: 11, spClose: 5000, date: today },
-  sectors: { date: today, top: [{ code: 'SEA', name: '甲', ret12: 40 }] }, sectorReview: { date: today, SEA: '虚构核实' },
+const opp = o => Object.assign({ errors: [],  sectors: { date: today, top: [{ code: 'SEA', name: '甲', ret12: 40 }] }, sectorReview: { date: today, SEA: '虚构核实' },
   stocks: { date: today, list: [] } }, o);
 const stk = (code, review) => ({ code, name: code + ' 公司', price: 10, drawdown: 50, rank5y: 99, fcfYield: 8, rev3y: 20, qRev: 5, qNi: 3, quarter: '2026Q3', review });
 
@@ -96,9 +95,11 @@ test('低频模式下决策中心不再按每日评分喊加减仓', () => {
   for (const id of ['mc-heroCard', 'mc-suggestionList', 'reDecisionBadge']) assert.ok(p.d.getElementById(id).closest('.lf-hide'), id);
 });
 test('月检记录：新增并入现金，同一天重复点只留一条', async () => {
-  const p = open([pos({ code: 'AAA' })], rules({ cash: 500, contrib: 200 }), opp()); await tick();
+  const sp = date => ({ assets: { schema: 1, date, errors: [], backtest: {}, list: [{ id: '^GSPC', name: '标普 500', group: '主要', kind: 'index', date, price: 5000, years: 30, down: 1, score: 10, every: 1, at: [80, 60, 50], atDown: [36, 52, 60], week: 0, month: 0, seen: '', above: 1, hot: 0, hotEvery: 1, hotAt: [10, 20, 30], ret1y: 1, line: [] }] } });
+  const p = open([pos({ code: 'AAA' })], rules({ cash: 500, contrib: 200 }), opp(), sp(today)); await tick();
   p.click('btnLfDone'); p.click('btnLfDone'); const l = p.lf();
   assert.deepEqual(l.history, [{ date: today, total: 1700, flow: 200, sp: 5000 }]); assert.equal(l.cash, 700); assert.equal(l.contrib, 0);
+  const q = open([pos({ code: 'AAA' })], rules({ cash: 500 }), opp(), sp(day(-9))); await tick(); q.click('btnLfDone'); assert.equal(q.lf().history[0].sp, null, '点位太旧就不记');
 });
 test('指数对比会扣除新增资金，缺点位的一次并到下一次', () => {
   const h = [{ date: day(-60), total: 1000, flow: 0, sp: 100 }, { date: day(-30), total: 1500, flow: 500, sp: null }, { date: today, total: 1650, flow: 0, sp: 120 }];
@@ -191,9 +192,9 @@ test('认得券商表格：国内、盈透、嘉信、AI 给的表格', () => {
 });
 test('选文件：国标编码的 CSV 能读，Excel 文件给出提示', async () => {
   const p = open([]); p.w.TextDecoder = TextDecoder; const f = p.d.getElementById('hi_file');
-  const pick = async bytes => { Object.defineProperty(f, 'files', { value: [new p.w.Blob([new p.w.Uint8Array(bytes)])], configurable: true }); f.dispatchEvent(new p.w.Event('change')); await new Promise(r => setTimeout(r, 60)); };
-  await pick([0xD6,0xA4,0xC8,0xAF,0xB4,0xFA,0xC2,0xEB,0x2C,0xCA,0xFD,0xC1,0xBF,0x0A, ...Buffer.from('600000,100')]); assert.match(p.t('hi_preview'), /600000.*0 → 100 股/);
-  await pick([0x50, 0x4b, 3, 4]); assert.match(p.t('copyToast'), /读不了 Excel/);
+  const pick = async (bytes, id, re) => { Object.defineProperty(f, 'files', { value: [new p.w.Blob([new p.w.Uint8Array(bytes)])], configurable: true }); f.dispatchEvent(new p.w.Event('change')); for (let i = 0; i < 100 && !re.test(p.t(id)); i++) await new Promise(r => setTimeout(r, 30)); assert.match(p.t(id), re); };   // 电脑忙时读得慢，等到出结果为止，最多 3 秒
+  await pick([0xD6,0xA4,0xC8,0xAF,0xB4,0xFA,0xC2,0xEB,0x2C,0xCA,0xFD,0xC1,0xBF,0x0A, ...Buffer.from('600000,100')], 'hi_preview', /600000.*0 → 100 股/);
+  await pick([0x50, 0x4b, 3, 4], 'copyToast', /读不了 Excel/);
 });
 test('计算器卖出：部分卖出拆出一条，盈亏进总资金', () => {
   const p = open([pos({ id: '1', code: 'AAA', shares: 10, entry: 100 })]); p.tab('calc'); p.d.querySelector('#calcModeSeg [data-mode="sell"]').click(); p.d.querySelector('#sellMarketSeg [data-market="nonA"]').click(); p.set('sell_select', '1'); p.set('sell_price', '110'); p.set('sell_shares', '4'); p.click('btnConfirmSell');
@@ -418,4 +419,39 @@ test('已经买了：只填代码、价格、股数就能记，现金照扣', ()
 test('盈透 Flex 报表：英文列名的成交能认', async () => {
   const p = open([], rules()); const t = await feed(p, ['"ClientAccountID","CurrencyPrimary","AssetClass","Symbol","TradeDate","Quantity","TradePrice","IBCommission","Buy/Sell"', `"X","USD","STK","AAA","${d(-9).replace(/-/g, '')}","10","100.5","-1","BUY"`, `"X","USD","STK","AAA","${d(-3).replace(/-/g, '')}","-4","110","-0.5","SELL"`, `"X","USD","OPT","AAA 270116C00150000","${d(-3).replace(/-/g, '')}","1","2","-1","BUY"`].join('\n'));
   assert.match(t, /共 2 笔成交、1 只/); p.click('btnHiApply'); assert.deepEqual(stored(p).map(x => [x.status, ...nums(x, 'shares', 'entry')]), [['closed', 4, 100.5], ['open', 6, 100.5]]); assert.deepEqual(p.errors, []);
+});
+
+// ---------- 两个窗口、自动行情 ----------
+test('两个窗口同时开：另一个窗口记的买卖，这个窗口接着操作不会冲掉', async () => {
+  const p = open([pos({ id: 'a', code: 'AAA' })], rules({ cash: 500 }), null, null, null, { capitalNonA: 1000 }); await tick();
+  const put = (k, v) => { const old = p.w.localStorage.getItem(k), now = JSON.stringify(v); p.w.localStorage.setItem(k, now); p.w.dispatchEvent(new p.w.StorageEvent('storage', { key: k, oldValue: old, newValue: now, storageArea: p.w.localStorage })); };
+  put('pwrt_positions', [pos({ id: 'a', code: 'AAA' }), pos({ id: 'b', code: 'NEWB' })]); put('pwrt_lowfreq', rules({ cash: 321, targets: [{ code: 'AAA', pct: 60 }, { code: 'NEWB', pct: 20 }] }));
+  await new Promise(r => setTimeout(r, 150)); p.tab('lowfreq'); assert.match(p.t('lfRows'), /NEWB/); assert.equal(p.d.getElementById('lf_cash').value, '321');
+  p.click('btnLfDone'); p.w.dispatchEvent(new p.w.Event('pagehide')); p.w.dispatchEvent(new p.w.Event('beforeunload'));
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem('pwrt_positions')).map(x => x.code), ['AAA', 'NEWB']); assert.equal(p.lf().cash, 321); assert.deepEqual(p.errors, []);
+});
+test('自动行情：同一天取最后一次；A 股没有封板数据就不计分', async () => {
+  const a = o => Object.assign({ autoGenerated: true, date: today, slot: 'T+2h', captured_at: today + 'T17:00:00+08:00', formula_version: 3, score: 50, turnoverScore: 12, breadthScore: 26, limitScore: 25, sealScore: 0, turnover: 11000, baseline: 12000, up: 3000, down: 2000, limitup: 90, limitdown: 28, mainline: '计算机', sectors: ['计算机'] }, o);
+  const u = o => Object.assign({ autoGenerated: true, date: today, slot: 'T+3h', captured_at: today + 'T17:00:00-05:00', formula_version: 2, score: 88, turnoverScore: 40, vixScore: 48, turnover: 5e9, baseline: 5e9, vix: 15, mainline: '能源', sectors: ['能源'] }, o);
+  const A = [a({ slot: 'T+3h', score: 41 }), a({ captured_at: today + 'T23:00:00+08:00', score: 63 })], US = [u({}), u({ slot: 'T+2h', captured_at: today + 'T23:00:00-05:00', score: 57 })];
+  const p = open([pos({ code: 'AAA' })], undefined, null, { auto: { schema_version: 2, generated_at: today + 'T20:00:00+00:00', fetch_errors: { A: [], US: [] }, markets: { A: { latest: A[1], runs: A }, US: { latest: US[1], runs: US } } } }); await tick(); await tick();
+  assert.equal(p.t('autoScoreA'), '63'); assert.equal(p.t('autoScoreUS'), '57'); assert.equal(p.t('autoTimeA'), today.slice(5) + ' 收盘');
+  assert.match(p.t('autoMarketRuns'), /A股：.*63.*美股：.*57/); assert.doesNotMatch(p.t('autoMarketRuns'), /88|41/);
+  assert.equal(p.t('heatScoreNum'), '63'); assert.equal(p.t('sub_turnover'), '12/38'); assert.match(p.t('sub_seal'), /不计入总分/); assert.deepEqual(p.errors, []);
+});
+test('大盘页：点“美股评分”能切过去，点“A股评分”能切回来', async () => {
+  const run = { autoGenerated: true, date: today, slot: 'T+3h', captured_at: today + 'T19:00:00-05:00', formula_version: 2, score: 63, turnoverScore: 15, vixScore: 48, turnover: 4e9, baseline: 4e9, vix: 15.5, mainline: '能源', sectors: ['能源'] };
+  const p = open([pos({ code: 'AAA' })], rules(), null, { auto: { schema_version: 1, generated_at: today + 'T20:00:00+00:00', fetch_errors: {}, markets: { A: { latest: null, runs: [] }, US: { latest: run, runs: [run] } } } }); await tick(); await tick(); p.tab('market');
+  const btn = m => p.d.querySelector(`#marketTabSeg [data-mtab="${m}"]`), show = id => p.d.getElementById(id).style.display !== 'none';
+  assert.deepEqual([show('marketTabA'), show('marketTabUS')], [true, false]);
+  btn('US').click(); assert.deepEqual([show('marketTabA'), show('marketTabUS'), btn('US').className, btn('A').className], [false, true, 'active', '']); assert.equal(p.t('heatScoreNumUS'), '63');
+  btn('A').click(); assert.deepEqual([show('marketTabA'), show('marketTabUS')], [true, false]); assert.deepEqual(p.errors, []);
+});
+test('每个分段切换按钮都接了代码', () => {
+  const script = html.slice(html.indexOf('<script>')), segs = [...html.slice(0, html.indexOf('<script>')).matchAll(/class="segmented[^"]*" id="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(segs.length > 2); assert.deepEqual(segs.filter(id => !script.includes(id)), []);
+});
+test('持仓卡片里的代码和板块会被转义', () => {
+  const bad = '<img src=x>', p = open([pos({ code: bad, sector: bad }), pos({ code: 'BBB', sector: bad, market: 'A', currency: 'CNY' })]); p.tab('portfolio'); p.tab('cockpit'); p.tab('market');
+  assert.equal(p.d.querySelectorAll('img[src="x"]').length, 0); assert.deepEqual(p.errors, []);
 });

@@ -232,16 +232,67 @@ class Alerts(unittest.TestCase):
             rows, name = m.fetch_a_universe()
             self.assertEqual((len(rows), name), (3150, 'eastmoney-public-fallback'))
 
+    def test_us_series(self):
+        """日期是价格所属的交易日（纽约），没有收盘价的一格不收。"""
+        chart = {'chart': {'result': [{'timestamp': [1798136401, 1798222801], 'meta': {'regularMarketVolume': 5}, 'indicators': {'quote': [{'close': [100, None], 'volume': [5, 0]}]}}]}}
+        with mock.patch.object(m, 'get_json', return_value=chart):
+            self.assertEqual(m.us_series('^GSPC'), ({'2026-12-24': (100, 5)}, 5))
+        with mock.patch.object(m, 'get_json', return_value={'chart': {'result': None}}):
+            self.assertEqual(m.us_series('^GSPC'), ({}, None))
+
+    DAYS = ['2026-12-%02d' % d for d in (15, 16, 17, 18, 21, 22, 23, 24)]
+
+    def us(self, last=100):
+        return {d: (7000, last if d == self.DAYS[-1] else 100) for d in self.DAYS}, {d: (21, 0) for d in self.DAYS}
+
     def test_us_trade_day(self):
         """任务晚到零点后、或休市日才跑，日期都要记成真正的交易日，不多出一天。"""
-        close = 1798136401   # 纽约 2026-12-24 13:20（提前收盘）
-        chart = {'chart': {'result': [{'timestamp': [close], 'indicators': {'quote': [{'close': [100], 'volume': [5]}]}}]}}
         ny = lambda *t: datetime(2026, 12, *t, tzinfo=m.ZoneInfo('America/New_York'))
         hist = [{'date': d, 'slot': 'T+2h', 'turnover': 5, 'mainline': '科技', 'captured_at': d + 'T18:00'} for d in ('2026-12-23', '2026-12-26')]
-        with mock.patch.object(m, 'get_json', return_value=chart), mock.patch.object(m, 'us_sector_flow', return_value=['科技']):
-            for now in (ny(24, 18), ny(25, 1), ny(25, 18)):
-                run = m.us_snapshot(now, hist)
-                self.assertEqual((run['date'], run['mainlineStartDate'], run['mainlineDays']), ('2026-12-24', '2026-12-23', 2))
+        sp, vix = self.us()
+        with mock.patch.object(m, 'us_sector_flow', return_value=['科技']):
+            for now, slot in ((ny(24, 18), 'T+2h'), (ny(25, 1), 'T+3h'), (ny(25, 18), 'T+3h')):
+                run = m.us_snapshot(now, hist, sp, 99, vix)
+                self.assertEqual((run['date'], run['slot'], run['mainlineStartDate'], run['mainlineDays']), ('2026-12-24', slot, '2026-12-23', 2))
+                self.assertEqual((run['turnoverScore'], run['vixScore'], run['score']), (15, 30, 45))   # 成交量平常 + 恐慌指数 21
+                self.assertNotIn('turnoverEst', run)
+
+    def test_us_volume_not_settled(self):
+        """收盘后几小时标普成交量只有一半：按 SPY 的放量倍数估，并标明；缺数据就报错，不凑默认值。"""
+        now = datetime(2026, 12, 24, 18, tzinfo=m.ZoneInfo('America/New_York')); sp, vix = self.us(46)
+        spy = {d: (700, 12 if d == self.DAYS[-1] else 10) for d in self.DAYS}
+        with mock.patch.object(m, 'us_sector_flow', return_value=['科技']), mock.patch.object(m, 'us_series', return_value=(spy, 12)):
+            run = m.us_snapshot(now, [], sp, 46, vix)
+            self.assertEqual((run['turnover'], run['baseline'], run['turnoverEst'], run['score']), (120, 100, True, 55))
+            with self.assertRaises(RuntimeError): m.us_snapshot(now, [], {}, None, vix)
+            with self.assertRaises(RuntimeError): m.us_snapshot(now, [], sp, 46, {})
+        with mock.patch.object(m, 'us_sector_flow', return_value=['科技']), mock.patch.object(m, 'us_series', return_value=({}, None)):
+            with self.assertRaises(RuntimeError): m.us_snapshot(now, [], sp, 46, vix)
+
+    def test_fix_us_history(self):
+        sp, vix = self.us(46)
+        run = lambda d, **k: dict({'date': d, 'slot': 'T+2h', 'score': 99, 'turnover': 46, 'mainline': '科技', 'turnoverEst': True}, **k)
+        out = m.fix_us_history([run('2026-11-02'), run('2026-12-23'), run('2026-12-19'), run('2026-12-24')], sp, 46, vix)
+        self.assertEqual([(r['date'], r['score']) for r in out], [('2026-11-02', 99), ('2026-12-23', 45), ('2026-12-24', 99)])   # 太早的不动、周六的去掉、没补全的先不改
+        self.assertEqual((out[1]['turnover'], out[1]['mainline'], 'turnoverEst' in out[1], 'turnoverEst' in out[2]), (100, '科技', False, True))
+        self.assertEqual(m.fix_us_history([run('2026-12-24')], sp, 99, vix)[0]['turnover'], 46)
+
+    def test_in_session(self):
+        """盘中手动补跑，不能把半天的成交量记成当天的热度。"""
+        ny = lambda *t: datetime(2026, 12, *t, tzinfo=m.ZoneInfo('America/New_York')); sp = self.us()[0]
+        self.assertEqual([m.in_session(t, s) for t, s in ((ny(24, 10), sp), (ny(24, 16), sp), (ny(25, 1), sp), (ny(28, 9), sp), (ny(24, 10), {}))], [True, False, False, False, False])
+
+    def test_slots(self):
+        r = lambda d, slot, at, s: {'date': d, 'slot': slot, 'captured_at': at, 'score': s}
+        out = m.fix_slots([r('2026-12-29', 'T+2h', '2026-12-30T00:01', 3), r('2026-12-29', 'T+3h', '2026-12-29T20:00', 2), r('2026-12-29', 'T+2h', '2026-12-29T18:00', 1)])
+        self.assertEqual([(x['slot'], x['score']) for x in out], [('T+2h', 1), ('T+3h', 3)])
+
+    def test_a_heat(self):
+        """没有炸板数就不给封板率分；三项满了才是 100。"""
+        r = {'turnover': 11712.85, 'baseline': 12141.38, 'up': 3471, 'down': 1954, 'limitup': 90, 'limitdown': 28}
+        self.assertEqual(m.a_heat(r), {'formula_version': 3, 'turnoverScore': 12, 'breadthScore': 27, 'limitScore': 26, 'sealScore': 0, 'score': 65})
+        self.assertEqual(m.a_heat({'turnover': 3, 'baseline': 1, 'up': 9, 'down': 1, 'limitup': 100, 'limitdown': 0})['score'], 100)
+        self.assertEqual(m.a_heat({'turnover': 1, 'baseline': 2, 'up': 0, 'down': 9, 'limitup': 0, 'limitdown': 90})['score'], 0)
 
     def test_fx(self):
         head = 'KEY,CURRENCY,TIME_PERIOD,OBS_VALUE\n'
