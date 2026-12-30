@@ -1184,12 +1184,17 @@
   <div class="card">
     <div class="card-title">到了怎么办 <span class="tag">我的预案</span></div>
     <div id="asPlanNow"></div>
-    <div class="helper">平静的时候先写好，到时候照着做。都是美元现金的百分比，累计算；空着就是不动。</div>
+    <div class="helper">平静的时候先写好，到时候照着做。都是现金（美元加欧元）的百分比，累计算；空着就是不动。</div>
     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px;">
       <div class="field"><label>50 分，最多用</label><input type="number" id="as_p50" min="0" max="100" inputmode="decimal" placeholder="%"></div>
       <div class="field"><label>75 分，最多用</label><input type="number" id="as_p75" min="0" max="100" inputmode="decimal" placeholder="%"></div>
       <div class="field"><label>100 分，最多用</label><input type="number" id="as_p100" min="0" max="100" inputmode="decimal" placeholder="%"></div>
     </div>
+    <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:8px;">
+      <div class="field"><label>几项同时到线，合计最多用</label><input type="number" id="as_cap" min="0" max="100" inputmode="decimal" placeholder="%，空着按 100"></div>
+      <div class="field"><label>单个国家自己跌，只用预案的</label><input type="number" id="as_solo" min="0" max="100" inputmode="decimal" placeholder="%，空着不打折"></div>
+    </div>
+    <div class="helper" style="margin-bottom:8px;">为什么要这两格：2020 年 3 月同一周有 16 项到线，每项都按单项比例用，钱不够分。单个国家自己跌时，过去 21 次里 8 次一年后是亏的；全球一起跌时 32 次里只有 2 次。</div>
     <div class="field"><label>写给到时候的自己 <span class="unit">只存在本机</span></label><textarea id="as_note" rows="2" maxlength="500" placeholder="例如：只买哪几样、分几次、什么情况下不买"></textarea></div>
     <button class="btn secondary" id="btnAsPlan">保存预案</button>
     <details style="margin-top:12px;"><summary class="as-more">过去到了五年一遇，后来怎么样</summary><div id="asPast"></div></details>
@@ -4248,6 +4253,7 @@ setTimeout(function(){
   function lfOn(){ return !!(lf && lf.saved); }
   function lfDate(v){ v = String(v===undefined||v===null?'':v).slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(v) && isFinite(Date.parse(v+'T00:00:00Z')) ? v : ''; }
   function lfInt(v, def, min, max){ var n = (v===''||v===null||v===undefined) ? NaN : Number(v); return isFinite(n) ? Math.min(max, Math.max(min, n)) : def; }
+  function lfPct(v){ return v===null || v===undefined || v==='' || !(Number(v)>=0 && Number(v)<=100) ? null : Number(v); }
   function lfClean(o){
     o = o || {};
     return {
@@ -4258,7 +4264,7 @@ setTimeout(function(){
       cash: lfInt(o.cash,0,-1e9,1e9), cashAt: lfDate(o.cashAt), contrib: lfInt(o.contrib,0,-1e9,1e9),
       cashEur: lfInt(o.cashEur,0,-1e9,1e9), cashEurAt: lfDate(o.cashEurAt), contribEur: lfInt(o.contribEur,0,-1e9,1e9),
       lastReview: lfDate(o.lastReview), lastBackup: lfDate(o.lastBackup), saved: !!o.saved,
-      plan: { pct:[0,1,2].map(function(i){ var v = ((o.plan||{}).pct||[])[i]; return v===null || v===undefined || v==='' || !(Number(v)>=0 && Number(v)<=100) ? null : Number(v); }), note:String((o.plan||{}).note||'').slice(0,500) },
+      plan: { pct:[0,1,2].map(function(i){ var v = ((o.plan||{}).pct||[])[i]; return lfPct(v); }), cap:lfPct((o.plan||{}).cap), solo:lfPct((o.plan||{}).solo), note:String((o.plan||{}).note||'').slice(0,500) },
       history: (Array.isArray(o.history)?o.history:[]).filter(function(h){ return h && lfDate(h.date) && Number(h.total)>=0; })
         .map(function(h){ return { date:lfDate(h.date), total:Number(h.total), flow:Number(h.flow)||0, sp:Number(h.sp)>0?Number(h.sp):null }; })
         .sort(function(a,b){ return a.date<b.date?-1:(a.date>b.date?1:0); }).slice(-240)
@@ -4304,7 +4310,7 @@ setTimeout(function(){
     fetch('data/'+name+'?v='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(function(d){ if(d && d.px && isFinite(Date.parse(d.generated_at))){ set(d); renderLowFreq(); safely(renderPriceUpdatePanel); } }).catch(function(e){ console.error('收盘价', e); }).then(done||function(){});
   }
-  function loadPrices(){ loadPxFile('prices.json', function(d){ pxData = d; if(document.activeElement!==setFxEURCNY) setFxEURCNY.value = Number(fxRate('EUR').toFixed(4)); }); loadPricesA(); }
+  function loadPrices(){ loadPxFile('prices.json', function(d){ pxData = d; if(assets) renderAssets(); if(document.activeElement!==setFxEURCNY) setFxEURCNY.value = Number(fxRate('EUR').toFixed(4)); }); loadPricesA(); }
   function loadPricesA(){
     if(pxAsked || !state.positions.some(function(p){ return p.status==='open' && p.market==='A'; })) return;
     pxAsked = true; loadPxFile('prices-a.json', function(d){ pxDataA = d; });
@@ -4722,7 +4728,7 @@ setTimeout(function(){
     var lines = String(text||'').replace(/^\ufeff/,'').split(/\r?\n/).filter(function(l){ return l.trim(); });
     // 盈透活动报表：一个文件里有很多段，只取“持仓”段的汇总行
     var ib = lines.filter(function(l){ return /^"?(Open Positions|未平仓头寸)"?,/.test(l); });
-    if(ib.length) lines = ib.filter(function(l){ return /,"?Header"?,/.test(l) || /,"?Summary"?,/.test(l); });
+    if(ib.length) lines = ib.filter(function(l){ return /,"?Header"?,/.test(l) || /,"?Summary"?,/.test(l); }).concat(lines.filter(function(l){ return /^(美元|欧元)现金 [\d.]+$/.test(l); })); // 现金行由本机的盈透取数脚本加上
     lines.forEach(function(line){
       var money = line.match(/^\s*(美元|欧元)?(?:现金|cash)\s*[:：,\t ]\s*([$€]?)\s*([\d,.]+)\s*(€|EUR)?\s*$/i);
       if(money && !isNaN(hiNum(money[3]))){ if(money[1]==='欧元' || money[2]==='€' || money[4]) cashEur = hiNum(money[3]); else cash = hiNum(money[3]); return; }
@@ -5164,9 +5170,10 @@ setTimeout(function(){
     hiDone(before, '已导入 '+todo.length+' 只的成交');
     var msg = lfAlert('ok','已按券商明细重新记好 '+todo.length+' 只，共 '+n+' 条记录。不对就点“撤销上次更新”。年度盈亏在“月检”页下方。');
     if(hiNext){ // 同时选了持仓：接着核对股数
-      var d = hiDiff(hiParse(hiNext.join('\n'))), same = !d.bad.length && d.rows.length && d.rows.every(function(r){ return r.kind==='same'; }); hiNext = null;
+      var d = hiDiff(hiParse(hiNext.join('\n'))), same = !d.bad.length && d.rows.length && d.rows.every(function(r){ return r.kind==='same'; }), cashOk = (d.cash===null || Math.abs(d.cash-lf.cash)<.005) && (d.cashEur===null || Math.abs(d.cashEur-lf.cashEur)<.005); hiNext = null;
       if(same) msg += lfAlert('ok','和券商持仓的股数一致。');
-      else if(d.rows.length){ hiPlan = d; hiChain = before; hiRender(); msg += '<div style="font-size:13px; margin:10px 0 4px;">再和券商持仓核对，这些还不一样：</div>'; }
+      if(same && !cashOk){ hiPlan = d; hiChain = before; hiRender(); msg += '<div style="font-size:13px; margin:10px 0 4px;">现金和券商不一样，点“确认更新”改过来：</div>'; }
+      else if(!same && (d.rows.length || !cashOk)){ hiPlan = d; hiChain = before; hiRender(); msg += '<div style="font-size:13px; margin:10px 0 4px;">再和券商持仓核对，这些还不一样：</div>'; }
     }
     var el = document.getElementById('hi_preview'); el.innerHTML = msg+el.innerHTML;
   }
@@ -5313,12 +5320,19 @@ setTimeout(function(){
     var pts = [], n = a.length-1; a.forEach(function(v, i){ if(v!==null) pts.push((i/n*100).toFixed(1)+','+(44-Math.min(100,v)*.42).toFixed(1)); });
     return '<svg viewBox="0 0 100 46" preserveAspectRatio="none" role="img" aria-label="近五年走势"><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
   }
+  // 每天成交多少、还有没有报价：data/prices.json 的 eu 段，每天更新
+  var AS_THIN = 150000; // 和 opportunity_fetch.py 的 THIN 一样
+  function asTurn(c){
+    var d = euData()||{}, t = (d.turn||{})[c], m = (d.miss||{})[c];
+    return (t>=0 ? '。每天约成交 '+fmt(t/1e4, t<1e5 ? 1 : 0)+' 万欧元'+(t<AS_THIN ? '，<b>偏少，只用限价单，分小笔</b>' : '') : '')
+      +(m && m.n>=3 ? '。<b>已经 '+m.n+' 个交易日取不到报价</b>，可能停牌或清盘，先去盈透看' : '');
+  }
   function asFunds(x){
     var f = assets.funds || {}, a = (f.list||{})[x.id] || [], n = (f.notes||{})[x.id] || (f.notes||{})[x.kind];
     if(!a.length && !n) return '';
     return '<div style="margin-top:8px;"><b>盈透能买的对应产品</b>'+(a.length ? a.map(function(r){
-      return '<br>'+reEscape(r.name)+'：盈透代码 <b>'+reEscape(r.code)+'</b>，'+(r.usd?'美元':'欧元')+'，ISIN '+reEscape(r.isin)+'，年费 '+fmt(r.fee,2)+'%，规模约 '+fmt(r.size/100, r.size<1000?1:0)+' 亿欧元'+(r.note?'（'+reEscape(r.note)+'）':''); }).join('')
-      +'<br><small>'+reEscape(f.checked)+' 核对'+(oppStale(f.checked, 365)?'，超过一年了，下单前重新核对':'')+'，盈透官网的产品清单里有。搜 ISIN 最准，类型选 ETF、不选 CFD；你的账户能不能下单，以盈透页面为准。只是信息，不是推荐；价格和上面的点位不是同一个数。</small>' : '<br>'+reEscape(n))+'</div>';
+      return '<br>'+reEscape(r.name)+'：盈透代码 <b>'+reEscape(r.code)+'</b>，'+(r.usd?'美元':'欧元')+'，ISIN '+reEscape(r.isin)+'，年费 '+fmt(r.fee,2)+'%，规模约 '+fmt(r.size/100, r.size<1000?1:0)+' 亿欧元'+(r.note?'（'+reEscape(r.note)+'）':'')+asTurn(r.code); }).join('')
+      +'<br><small>'+reEscape(f.checked)+' 核对'+(oppStale(f.checked, 365)?'，超过一年了，下单前重新核对':'')+'，盈透官网的产品清单里有。搜 ISIN 最准，类型选 ETF、不选 CFD；你的账户能不能下单，以盈透页面为准。只是信息，不是推荐；价格和上面的点位不是同一个数。成交额是取价那一家交易所近 60 天的中位数。</small>' : '<br>'+reEscape(n))+'</div>';
   }
   function asEuro(x){
     var e = x.eur; if(!e) return '';
@@ -5360,9 +5374,11 @@ setTimeout(function(){
       +(x.lines ? '' : !from ? '这一类没有“跌多了就会涨”的规律，所以只显示，不提醒。' : x.years<15 ? '历史短，参考性低。' : p && p.y1<=p.usual1 ? '这一类没有“跌多了就会涨”的规律。' : '')+(old ? '数据没更新，先别按它判断。' : '')+asFunds(x);
   }
   // 单个国家到线：全球一起跌时反弹很强，只有它自己跌时差得多。2026-12-30 用 36 个国家基金重放，见 README「全球市场」
+  function asSp(){ return assets.list.filter(function(a){ return a.id==='^GSPC'; })[0]; }
+  function asAlone(x){ var sp = asSp(); return x.kind==='world' && x.score>=75 && !!sp && sp.down<15; }
   function asSolo(x){
-    var sp = assets.list.filter(function(a){ return a.id==='^GSPC'; })[0]; if(x.kind!=='world' || x.score<75 || !sp) return '';
-    return '<b>'+(sp.down<15 ? '这次主要是它自己在跌</b>（标普离高点只差 '+sp.down+'%）。过去这样的 21 次，一年后平均 +14%，但有 8 次是亏的，而且这里没算俄罗斯基金 2022 年几乎归零那次。先弄清原因。'
+    var sp = asSp(); if(x.kind!=='world' || x.score<75 || !sp) return '';
+    return '<b>'+(asAlone(x) ? '这次主要是它自己在跌</b>（标普离高点只差 '+sp.down+'%）。过去这样的 21 次，一年后平均 +14%，但有 8 次是亏的，而且这里没算俄罗斯基金 2022 年几乎归零那次。先弄清原因。'
       : '这次是全球一起跌</b>（标普离高点 '+sp.down+'%）。过去这样的 32 次，一年后平均 +44%，30 次是涨的；不过集中在 2008、2020 这几段行情。')+'<br>';
   }
   function asRow(x){
@@ -5374,10 +5390,17 @@ setTimeout(function(){
     var top = asLive().filter(asNear), pl = lf.plan, cash = lf.cash+lf.cashEur*lfRate('EUR');
     if(!top.length) return '';
     var has = pl.pct.some(function(v){ return v!==null; });
-    return lfAlert(top.some(function(x){ return x.score>=75; }) ? 'warn' : 'ok', (has ? top.slice(0,6).map(function(x){
-      var i = x.score>=100 ? 2 : x.score>=75 ? 1 : 0, v = pl.pct[i];
-      return '<b>'+reEscape(asLabel(x))+' '+x.score+' 分</b>：'+(v===null || v===0 ? '按预案不动' : '按预案最多用现金的 '+fmt(v,0)+'%'+(cash>0 ? '（约 $'+fmt(cash*v/100,0)+'）' : ''));
-    }).join('<br>')+(pl.note ? '<br>你写过：'+reEscape(pl.note) : '') : '已经有接近的了，预案还没写。'));
+    // 每项先按分数取比例，单个国家自己跌的打折；加起来超过合计上限就一起缩小
+    var cap = pl.cap===null ? 100 : pl.cap, sum = 0, use = top.map(function(x){
+      var alone = asAlone(x), v = pl.pct[x.score>=100 ? 2 : x.score>=75 ? 1 : 0]||0; if(alone && pl.solo!==null) v = v*pl.solo/100;
+      sum += v; return { x:x, v:v, alone:alone };
+    }), k = sum>cap ? cap/sum : 1, more = use.slice(6).reduce(function(s,u){ return s+u.v*k; }, 0);
+    function pc(v){ return fmt(v, v<10 && Math.abs(v-Math.round(v))>.05 ? 1 : 0)+'%'+(cash>0 ? '（约 $'+fmt(cash*v/100,0)+'）' : ''); }
+    return lfAlert(top.some(function(x){ return x.score>=75; }) ? 'warn' : 'ok', (has ? use.slice(0,6).map(function(u){
+      return '<b>'+reEscape(asLabel(u.x))+' '+u.x.score+' 分</b>：'+(!u.v ? '按预案不动' : '按预案最多用现金的 '+pc(u.v*k)+(!u.alone ? '' : pl.solo!==null ? '，只有它自己在跌，已按 '+fmt(pl.solo,0)+'% 打折' : '，只有它自己在跌，还没写打几折'));
+    }).join('<br>')+(use.length>6 ? '<br>另外 '+(use.length-6)+' 项合计 '+pc(more) : '')
+      +(k<1 ? '<br><b>'+use.filter(function(u){ return u.v; }).length+' 项同时到线</b>，单项加起来是 '+fmt(sum,0)+'%，已按合计上限 '+fmt(cap,0)+'% 一起缩小。' : '')
+      +(pl.note ? '<br>你写过：'+reEscape(pl.note) : '')+(sum ? '<br><small>按现在剩下的现金算，这一轮已经买过的要自己扣掉。</small>' : '') : '已经有接近的了，预案还没写。'));
   }
   function renderAssets(err){
     var minis = document.querySelectorAll('.opp-mini');
@@ -5406,13 +5429,15 @@ setTimeout(function(){
     fetch('data/assets.json?v='+Date.now(),{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
       .then(function(d){ if(!d || !Array.isArray(d.list) || !d.list.length) throw new Error('格式不对'); assets = d; renderAssets(); }).catch(function(e){ console.error('市场总览', e); if(!assets) renderAssets(true); });
   }
-  function fillPlan(){ [50,75,100].forEach(function(n, i){ document.getElementById('as_p'+n).value = lf.plan.pct[i]===null ? '' : lf.plan.pct[i]; }); document.getElementById('as_note').value = lf.plan.note; }
+  function fillPlan(){ [50,75,100].forEach(function(n, i){ document.getElementById('as_p'+n).value = lf.plan.pct[i]===null ? '' : lf.plan.pct[i]; }); document.getElementById('as_note').value = lf.plan.note; ['cap','solo'].forEach(function(n){ document.getElementById('as_'+n).value = lf.plan[n]===null ? '' : lf.plan[n]; }); }
   document.getElementById('btnAsPlan').addEventListener('click', function(){
     var pct = [50,75,100].map(function(n){ var v = document.getElementById('as_p'+n).value.trim(); return v==='' ? null : Number(v); });
-    if(pct.some(function(v){ return v!==null && !(v>=0 && v<=100); })){ toast('百分比要在 0 到 100 之间'); return; }
+    var two = ['cap','solo'].map(function(n){ var v = document.getElementById('as_'+n).value.trim(); return v==='' ? null : Number(v); });
+    if(pct.concat(two).some(function(v){ return v!==null && !(v>=0 && v<=100); })){ toast('百分比要在 0 到 100 之间'); return; }
     var set = pct.filter(function(v){ return v!==null; });
     if(set.some(function(v, i){ return i && v<set[i-1]; })){ toast('是累计比例，分数越高应该越大'); return; }
-    lf = lfClean(Object.assign({}, lf, { plan:{ pct:pct, note:document.getElementById('as_note').value.trim() } })); lfStore(); fillPlan(); if(assets) oppHtml('asPlanNow', asPlanNow()); toast('预案已保存');
+    if(two[0]!==null && set.length && two[0]<set[set.length-1]){ toast('合计上限比单项还小，改一个'); return; }
+    lf = lfClean(Object.assign({}, lf, { plan:{ pct:pct, cap:two[0], solo:two[1], note:document.getElementById('as_note').value.trim() } })); lfStore(); fillPlan(); if(assets) oppHtml('asPlanNow', asPlanNow()); toast('预案已保存');
   });
 
   function loadOpportunity(){

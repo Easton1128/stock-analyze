@@ -371,7 +371,7 @@ test('市场总览：一句话结论、到位价格、过期和历史短都说�
   p.tab('scan'); const m = p.t('asMain'); assert.match(m, /甲约 6 年一遇80/); assert.match(m, /五年一遇60已到十年一遇50\.00还差 9%|五年一遇60\.00已到十年一遇50\.00还差 9%/); assert.match(m, /黄金.*没有“跌多了就会涨”的规律，所以只显示，不提醒/); assert.match(m, /三年一遇80/); assert.equal(m.match(/接近（三年一遇）/g).length, 1, '主要里只有比特币从 50 分起'); assert.match(p.t('asUs'), /接近（三年一遇）80/); assert.match(m, /历史短，参考性低/); assert.match(m, /旧停在/);
   assert.match(p.t('asCnHead'), /1 个 · 都没到提醒线，最高 房地产<b> 70/); assert.match(p.t('asUsHead'), /1 个 · 1 个到了提醒线，最高 能源 52/); assert.match(p.t('asPast'), /纳指 100、恒生14\+12%\+9%-19%-65%/);
   assert.match(p.t('asPlanNow'), /预案还没写/); p.set('as_p50', '30'); p.set('as_p75', '20'); p.click('btnAsPlan'); assert.equal((p.lf().plan || { pct: [null] }).pct[0], null, '越高分比例越小，不收');
-  p.set('as_p50', '0'); p.set('as_p75', '40'); p.set('as_note', '只买 <宽基>'); p.click('btnAsPlan'); assert.deepEqual(p.lf().plan, { pct: [0, 40, null], note: '只买 <宽基>' });
+  p.set('as_p50', '0'); p.set('as_p75', '40'); p.set('as_note', '只买 <宽基>'); p.click('btnAsPlan'); assert.deepEqual(p.lf().plan, { pct: [0, 40, null], cap: null, solo: null, note: '只买 <宽基>' });
   assert.match(p.t('asPlanNow'), /甲 80 分：按预案最多用现金的 40%（约 \$800）美股能源 52 分：按预案不动你写过：只买 <宽基>/); assert.deepEqual(p.errors, []);
 });
 test('市场总览：标普和沪深 300 用总分，列出每一项，各按自己的线提醒', async () => {
@@ -565,4 +565,32 @@ test('盈透代码：交易所代码、ISIN 都换成盈透的，和美股同名
   paste(p, 'SMH 1 80 EUR'); assert.match(p.t('hi_preview'), /买入价 €/); paste(p, 'SMH 1 300 USD'); assert.match(p.t('hi_preview'), /买入价 \$/);
   paste(p, 'SMH 1 80\nBITC 1 44\nAAA 1 90'); assert.match(p.t('hi_preview'), /没看懂 2 行/);
   paste(p, 'BITC 1 44 EUR'); assert.match(p.t('hi_preview'), /BITCEUR0 → 1 股/); assert.deepEqual(p.errors, []);
+});
+test('预案：几项同时到线按合计上限一起缩小，单个国家自己跌打折', async () => {
+  const sp = asset({ id: '^GSPC', name: '标普 500', down: 5, score: 5 }), w = asset({ id: 'EIDO', name: '印尼', group: '全球市场', kind: 'world', score: 84 }), us = n => asset({ id: 'U' + n, name: '行业' + n, group: '美股行业', kind: 'us', score: 80 });
+  const show = async (plan, ...a) => { const p = open([], rules({ cash: 1000, plan }), null, { assets: board(sp, ...a) }); await tick(); p.tab('scan'); assert.deepEqual(p.errors, []); return p; };
+  let p = await show({ pct: [10, 40, 60], note: '' }, w); assert.match(p.t('asPlanNow'), /印尼股市 84 分：按预案最多用现金的 40%（约 \$400），只有它自己在跌，还没写打几折/); assert.doesNotMatch(p.t('asPlanNow'), /同时到线/); assert.match(p.t('asPlanNow'), /已经买过的要自己扣掉/);
+  p.set('as_solo', '50'); p.set('as_cap', '30'); p.click('btnAsPlan'); assert.equal(p.lf().plan.solo, null, '合计上限比单项小，不收');
+  p.set('as_cap', '60'); p.click('btnAsPlan'); assert.deepEqual([p.lf().plan.cap, p.lf().plan.solo], [60, 50]); assert.match(p.t('asPlanNow'), /印尼股市 84 分：按预案最多用现金的 20%（约 \$200），只有它自己在跌，已按 50% 打折/);
+  p = await show({ pct: [10, 40, 60], cap: 60, solo: 50, note: '' }, w, us(1), us(2)); // 20 + 40 + 40 = 100，缩到 60
+  assert.match(p.t('asPlanNow'), /行业1 80 分：按预案最多用现金的 24%（约 \$240）/); assert.match(p.t('asPlanNow'), /印尼股市 84 分：按预案最多用现金的 12%（约 \$120）/); assert.match(p.t('asPlanNow'), /3 项同时到线，单项加起来是 100%，已按合计上限 60% 一起缩小/);
+  p = await show({ pct: [10, 40, 60], note: '' }, ...[1, 2, 3, 4, 5, 6, 7, 8].map(us)); assert.match(p.t('asPlanNow'), /行业1 80 分：按预案最多用现金的 13%/); assert.match(p.t('asPlanNow'), /另外 2 项合计 25%（约 \$250）/); assert.match(p.t('asPlanNow'), /加起来是 320%，已按合计上限 100%/);
+  const down = Object.assign({}, sp, { down: 30 }); p = open([], rules({ cash: 1000, plan: { pct: [10, 40, 60], solo: 50, note: '' } }), null, { assets: board(down, w) }); await tick(); p.tab('scan'); assert.match(p.t('asPlanNow'), /印尼股市 84 分：按预案最多用现金的 40%（约 \$400）按现在/);
+});
+test('对应产品：写每天成交多少，偏少的提醒限价单，停了报价的说出来', async () => {
+  const b = Object.assign(board(asset({ id: 'EIDO', name: '印尼', group: '全球市场', kind: 'world' })), { funds: { checked: today, notes: {}, list: { EIDO: ['HIDD', 'BIG', 'GONE'].map(code => ({ name: '基金' + code, isin: 'I' + code, code, at: '米兰', fee: .5, size: 223 })) } } });
+  const px = euPx(); px.eu.turn = { HIDD: 72000, BIG: 1474000 }; px.eu.miss = { GONE: { n: 3, day: day(-1) }, BIG: { n: 2, day: day(-1) } };
+  const p = open([], rules(), null, Object.assign(px, { assets: b })); await wait(60); p.tab('scan'); const t = p.t('asWorld');
+  assert.match(t, /基金HIDD.*每天约成交 7\.2 万欧元，偏少，只用限价单/); assert.match(t, /基金BIG.*每天约成交 147 万欧元基金GONE/); assert.match(t, /基金GONE.*已经 3 个交易日取不到报价/); assert.deepEqual(p.errors, []);
+  const py = fs.readFileSync(path.join(__dirname, '..', 'opportunity_fetch.py'), 'utf8').match(/^THIN = (\d+)/m)[1]; assert.match(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'), new RegExp('var AS_THIN = ' + py + ';'));
+});
+test('本机盈透取数的文件：成交、欧洲 ISIN、股数和现金一次核对完', async () => {
+  const px = euPx(); px.eu.px = { HIDD: 32.4 }; px.eu.isin = { IE00B46G8275: 'HIDD' };
+  const csv = ['Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,Comm/Fee', `Trades,Data,Order,Stocks,EUR,IE00B46G8275,${day(-20)},10,32,-1.25`, `Trades,Data,Order,Stocks,USD,AAA,${day(-10)},3,90,-1.0`,
+    'Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Cost Price,Close Price', 'Open Positions,Data,Summary,Stocks,EUR,IE00B46G8275,10,32.125,32.4', 'Open Positions,Data,Summary,Stocks,USD,AAA,3,90.33,100', '美元现金 730.10', '欧元现金 1200.46', ''].join('\n');
+  const p = open([], rules({ cash: 500 }), null, px); await wait(60);
+  const t = await feed(p, csv); assert.match(t, /共 2 笔成交、2 只/); assert.doesNotMatch(t, /没看懂/); p.click('btnHiApply');
+  assert.match(p.t('hi_preview'), /和券商持仓的股数一致/); assert.match(p.t('hi_preview'), /现金和券商不一样.*美元现金改为 \$730\.10.*欧元现金改为 €1,200\.46/); p.click('btnHiApply');
+  assert.deepEqual([p.lf().cash, p.lf().cashEur], [730.1, 1200.46]); assert.deepEqual(stored(p).map(x => [x.code, x.currency, x.shares, x.buyFee]).sort(), [['AAA', 'USD', 3, 1], ['HIDD', 'EUR', 10, 1.25]]);
+  const t2 = await feed(p, csv); p.click('btnHiApply'); assert.match(p.t('hi_preview'), /股数一致/); assert.doesNotMatch(p.t('hi_preview'), /现金和券商不一样/); assert.deepEqual(p.errors, []);
 });

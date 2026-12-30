@@ -246,11 +246,29 @@ class Alerts(unittest.TestCase):
         self.assertNotIn('只有它自己跌', o.history_note({}, [{'kind': 'us'}]))
 
     def test_eu_quote_currency(self):
-        reply = lambda cur: json.dumps({'chart': {'result': [{'meta': {'currency': cur, 'regularMarketTime': 1798644910, 'regularMarketPrice': 5}}]}})
+        bars = {'quote': [{'close': [2, 2, None, 2], 'volume': [100, 300, None, 9]}]}      # 最后一天还没收完，不算
+        reply = lambda cur: json.dumps({'chart': {'result': [{'meta': {'currency': cur, 'regularMarketTime': 1798644910, 'regularMarketPrice': 5}, 'indicators': bars}]}})
         with mock.patch.object(o, 'get', lambda u: reply('EUR')):
-            self.assertEqual(o.eu_quote('A.DE'), ('2026-12-30', 5.0, []))
+            self.assertEqual(o.eu_quote('A.DE'), ('2026-12-30', 5.0, [], 200))
         with mock.patch.object(o, 'get', lambda u: reply('USD')), self.assertRaises(RuntimeError):
             o.eu_quote('A.DE')
+
+    def test_missing_quotes(self):
+        funds = {'list': {'X': [{'code': c, 'name': '基金' + c, 'isin': 'I' + c, 'at': '米兰'} for c in 'ABCDE']}}
+        eu, mails = {}, []
+        for d in ('28', '28', '29', '30', '31'):       # 28 日跑了两次，只算一天
+            q = {c + '.MI': ('2026-12-' + d, 5, [], 100) for c in 'ABCD'}
+            eu = o.eu_prices(funds, q.__getitem__, eu)
+            mail = o.gone_mail(eu, funds)
+            if mail:
+                mails.append((d, mail[0]))
+                self.assertIn('E（基金E，ISIN IE）', mail[1])
+                for k in mail[2]:
+                    eu['miss'][k]['sent'] = 1
+        self.assertEqual(mails, [('30', '产品没有报价了：E')])      # 第三个交易日发一次，之后不再发
+        self.assertEqual((eu['miss']['E']['n'], eu['turn']), (4, dict.fromkeys('ABCD', 100)))
+        back = o.eu_prices(funds, dict(q, **{'E.MI': ('2026-12-31', 5, [], 1)}).__getitem__, eu)
+        self.assertEqual(back['miss'], {})
 
     def test_eu_failure_keeps_us_prices(self):
         with tempfile.TemporaryDirectory() as d:

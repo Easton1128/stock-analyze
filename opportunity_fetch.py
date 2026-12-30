@@ -42,6 +42,8 @@ CAPEX = 'PaymentsToAcquirePropertyPlantAndEquipment'
 SHARES = 'WeightedAverageNumberOfDilutedSharesOutstanding'
 STOCK_DAYS, REVIEW_DAYS, SPLIT_DAYS = 6, 100, 7
 EU_LIST = os.path.join(ROOT, 'data', 'eu-funds.json')
+GONE_DAYS = 3      # 欧洲产品连续几个交易日没报价就发一封邮件
+THIN = 150000      # 每天成交不到这么多欧元，提示只用限价单；页面的 AS_THIN 要一样
 LATE_DAYS = 4      # 当天价缺了，最多用几天前的收盘价（跨周末和假日）
 HORIZON = {'stock': 365, 'rejected': 365, 'sector': 91}   # 每条记录跟踪多久
 REARM = 20   # 分数从提醒档回落 20 分以上才重新计数，避免在线附近反复发
@@ -165,16 +167,19 @@ def latest_closes(raw, expected):
 
 
 def eu_quote(symbol):
-    r = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=2y&interval=1mo&events=split' % symbol))['chart']['result'][0]
+    """→ 日期、价格、拆股、每天成交多少欧元（近 60 天中位数，不含当天）。"""
+    r = json.loads(get('https://query1.finance.yahoo.com/v8/finance/chart/%s?range=2y&interval=1d&events=split' % symbol))['chart']['result'][0]
     m = r['meta']
     if m.get('currency') != 'EUR':
         raise RuntimeError('%s 的币种是 %s' % (symbol, m.get('currency')))
     day = datetime.fromtimestamp(m['regularMarketTime'], timezone.utc).strftime('%Y-%m-%d')
-    return day, float(m['regularMarketPrice']), parse_splits((r.get('events') or {}).get('splits') or {})
+    q = ((r.get('indicators') or {}).get('quote') or [{}])[0]
+    turn = sorted((c or 0) * (v or 0) for c, v in list(zip(q.get('close') or [], q.get('volume') or []))[-61:-1])
+    return day, float(m['regularMarketPrice']), parse_splits((r.get('events') or {}).get('splits') or {}), round(turn[len(turn) // 2]) if turn else None
 
 
-def eu_prices(funds, quote=eu_quote):
-    """欧洲产品的欧元收盘价，结构和美股那份一样，另带 ISIN → 代码，以及交易所代码 → 盈透代码（alt）。个别取不到就缺着，太旧的不写。"""
+def eu_prices(funds, quote=eu_quote, old=None):
+    """欧洲产品的欧元收盘价，结构和美股那份一样，另带 ISIN → 代码，以及交易所代码 → 盈透代码（alt）、每天成交额（turn）、连续几个交易日没报价（miss）。个别取不到就缺着，太旧的不写。"""
     rows = {r['code']: r for v in funds['list'].values() for r in v}
 
     def one(r):
@@ -188,11 +193,43 @@ def eu_prices(funds, quote=eu_quote):
     got = {k: v for k, v in sorted(got.items()) if (date.fromisoformat(day) - date.fromisoformat(v[0])).days <= LATE_DAYS}
     if len(got) < .7 * len(rows):
         raise RuntimeError('欧洲产品只拿到 %d / %d 个' % (len(got), len(rows)))
-    splits = {k: [x for x in v[2] if x[0] <= v[0]] for k, v in got.items()}
+    splits, miss = {k: [x for x in v[2] if x[0] <= v[0]] for k, v in got.items()}, {}
+    for k in sorted(set(rows) - set(got)):      # 同一个交易日跑几次只算一次
+        m = dict(((old or {}).get('miss') or {}).get(k) or {'n': 0, 'day': ''})
+        miss[k] = m if m['day'] == day else dict(m, n=m['n'] + 1, day=day)
     return {'date': day, 'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
             'px': {k: round(v[1], 4) for k, v in got.items()}, 'late': {k: v[0] for k, v in got.items() if v[0] != day},
             'splits': {k: v for k, v in splits.items() if v}, 'isin': {r['isin']: k for k, r in sorted(rows.items())},
+            'turn': {k: v[3] for k, v in got.items() if len(v) > 3 and v[3] is not None}, 'miss': miss,
             'alt': {r['quote'].split('.')[0]: k for k, r in sorted(rows.items()) if r.get('quote')}}
+
+
+def gone_mail(eu, funds):
+    """连续 3 个交易日没报价、还没说过的产品 → (标题, 正文, 代码)，没有就 None。"""
+    names = {r['code']: '%s（%s，ISIN %s）' % (r['code'], r['name'], r['isin']) for v in funds['list'].values() for r in v}
+    codes = [k for k, m in (eu.get('miss') or {}).items() if m['n'] >= GONE_DAYS and not m.get('sent') and k in names]
+    if codes:
+        return ('产品没有报价了：%s' % '、'.join(codes),
+                '连续 %d 个交易日取不到报价：\n\n%s\n\n可能是停牌、改代码或清盘，也可能只是行情网站缺数据。如果你持有它，去盈透看一眼；没有持有就不用管。'
+                '页面不会自动填它的价格。恢复前不会再发。\n\n要换产品的话，把这封邮件发给 Claude。' % (GONE_DAYS, '\n'.join('- ' + names[k] for k in codes)), codes)
+
+
+def tell_gone(send):
+    with open(PRICES, encoding='utf-8') as f:
+        d = json.load(f)
+    with open(EU_LIST, encoding='utf-8') as f:
+        mail = gone_mail(d.get('eu') or {}, json.load(f))
+    if mail:
+        send(*mail[:2])
+        for k in mail[2]:
+            d['eu']['miss'][k]['sent'] = 1
+        save_prices(d)
+
+
+def save_prices(d):
+    with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
+        f.write(json.dumps(d, ensure_ascii=False).replace('}, "', '},\n"') + '\n')
+    os.replace(PRICES + '.tmp', PRICES)
 
 
 def latest_fx():
@@ -212,16 +249,14 @@ def refresh_prices():
     # 两年的 SPY 收盘价，给“卖出后回看”算同期大盘
     new['spy'] = {datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d'): round(c, 2) for t, c, _ in daily('SPY', '2y')}
     errors = []
-    for key, make in (('eu', lambda: eu_prices(json.load(open(EU_LIST, encoding='utf-8')))), ('fx', latest_fx)):
+    for key, make in (('eu', lambda: eu_prices(json.load(open(EU_LIST, encoding='utf-8')), old=old.get('eu'))), ('fx', latest_fx)):
         try:
             new[key] = make()
         except Exception as e:      # 这两块取不到不影响美股；上一份带着自己的日期，页面会判断是否过期
             errors.append(str(e))
             if old.get(key):
                 new[key] = old[key]
-    with open(PRICES + '.tmp', 'w', encoding='utf-8', newline='\n') as f:
-        f.write(json.dumps(new, ensure_ascii=False).replace('}, "', '},\n"') + '\n')
-    os.replace(PRICES + '.tmp', PRICES)
+    save_prices(new)
     if errors:
         raise RuntimeError('；'.join(errors))
 
@@ -434,9 +469,14 @@ def asset_table(rows):
 def fund_note(assets, rows):
     """欧洲散户买得到的对应基金，只列信息。"""
     f, out = assets.get('funds') or {}, []
+    try:
+        with open(PRICES, encoding='utf-8') as fp:
+            turn = json.load(fp)['eu']['turn']
+    except (OSError, ValueError, KeyError):
+        turn = {}
     for x in rows:
         a = (f.get('list') or {}).get(x['id']) or []
-        text = '；'.join('%s（盈透代码 %s，%s，ISIN %s，年费 %.2f%%%s）' % (r['name'], r['code'], '美元' if r.get('usd') else '欧元', r['isin'], r['fee'], '，' + r['note'] if r.get('note') else '') for r in a)
+        text = '；'.join('%s（盈透代码 %s，%s，ISIN %s，年费 %.2f%%%s%s）' % (r['name'], r['code'], '美元' if r.get('usd') else '欧元', r['isin'], r['fee'], '，' + r['note'] if r.get('note') else '', '，每天成交偏少，只用限价单' if turn.get(r['code'], THIN) < THIN else '') for r in a)
         text = text or (f.get('notes') or {}).get(x['id']) or (f.get('notes') or {}).get(x['kind'])
         if text:
             out.append('- %s：%s' % (af.label(x), text))
@@ -588,6 +628,10 @@ def main():
             run_alerts(data, assets, send_issue, af.save)
         except Exception as e:
             errors.append('提醒：%s' % e)
+        try:
+            tell_gone(send_issue)
+        except Exception as e:
+            errors.append('产品停报价：%s' % e)
     data.pop('market', None)
     data.update(schema=1, generated_at=datetime.now(timezone.utc).isoformat(timespec='seconds'), errors=errors)
     with open(OUT + '.tmp', 'w', encoding='utf-8') as f:
