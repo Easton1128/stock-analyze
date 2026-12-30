@@ -5,7 +5,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').r
 const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const today = day(0);
 const pos = o => Object.assign({ id: 'x' + Math.random(), market: 'nonA', currency: 'USD', status: 'open', entry: 100, stop: 90, target: 150, shares: 10, openDate: day(-200) }, o);
-function open(positions, lf, opp, px, pxA, settings, storage) {
+function open(positions, lf, opp, px, pxA, settings, storage, saved) {
   const errors = [], calls = [];
   const dom = new JSDOM(html, { runScripts: 'dangerously', url: 'https://example.test/', pretendToBeVisual: true, beforeParse(w) {
     w.fetch = (...a) => { calls.push(a); if (pxA && String(a[0]).includes('prices-a.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(pxA) }); if (px && String(a[0]).includes('prices.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px) }); if (px && px.assets && String(a[0]).includes('assets.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.assets) }); if (px && px.auto && String(a[0]).includes('market-auto.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(px.auto) }); if (opp && String(a[0]).includes('opportunity.json')) return Promise.resolve({ ok: true, json: () => Promise.resolve(opp) }); return Promise.reject(new Error('offline')); };
@@ -13,6 +13,7 @@ function open(positions, lf, opp, px, pxA, settings, storage) {
     if (storage) Object.defineProperty(w.navigator, 'storage', { value: storage });
     w.localStorage.setItem('pwrt_positions', JSON.stringify(positions));
     if (settings) w.localStorage.setItem('pwrt_settings', JSON.stringify(settings));
+    for (const k in saved || {}) w.localStorage.setItem(k, saved[k]);
     if (lf) w.localStorage.setItem('pwrt_lowfreq', JSON.stringify(lf));
   }});
   const d = dom.window.document;
@@ -342,7 +343,7 @@ test('明细开始前就有的股数要补成本；文件之后手动记的，�
 });
 test('几份文件日期重叠时同一笔只算一次；网页式 xls 和 xlsx 都能读', async () => {
   const p = open([], rules()); Object.assign(p.w, { TextDecoder, DecompressionStream, Response, Blob: require('buffer').Blob }); const f = p.d.getElementById('hi_file');
-  const send = async files => { Object.defineProperty(f, 'files', { value: files, configurable: true }); f.dispatchEvent(new p.w.Event('change')); await new Promise(r => setTimeout(r, 250)); return p.t('hi_preview'); };
+  const send = async files => { Object.defineProperty(f, 'files', { value: files, configurable: true }); f.dispatchEvent(new p.w.Event('change')); p.d.getElementById('hi_preview').textContent = ''; for (let i = 0; i < 60 && !/导入后/.test(p.t('hi_preview')); i++) await new Promise(r => setTimeout(r, 50)); return p.t('hi_preview'); };
   const html = rows => new p.w.File([`<html><table><tr><th>成交日期</th><th>代码</th><th>买卖方向</th><th>成交数量</th><th>成交价格</th></tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></html>`], 'a.xls');
   const a = [d(-20), 'AAA', '买入', 10, 100], b = [d(-10), 'AAA', '卖出', 4, 110]; assert.match(await send([html([a, a, b]), html([b, [d(-5), 'AAA', '买入', 1, 100]])]), /共 4 笔成交、1 只.*导入后 17 股/);
   const zlib = require('zlib'), zip = files => { const parts = [], dir = []; let at = 0; for (const [n, t] of files) { const raw = zlib.deflateRawSync(Buffer.from(t)), h = Buffer.alloc(30), c = Buffer.alloc(46), nb = Buffer.from(n); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt32LE(raw.length, 18); h.writeUInt16LE(nb.length, 26); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(raw.length, 20); c.writeUInt16LE(nb.length, 28); c.writeUInt32LE(at, 42); parts.push(h, nb, raw); dir.push(c, nb); at += 30 + nb.length + raw.length; } const e = Buffer.alloc(22), dl = dir.reduce((s, x) => s + x.length, 0); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(dl, 12); e.writeUInt32LE(at, 16); return Buffer.concat([...parts, ...dir, e]); };
@@ -365,20 +366,20 @@ const asset = o => Object.assign({ id: 'X', name: '甲', group: '主要', kind: 
 const past = { index: { low75: { n: 14, y1: 12, usual1: 9, dip: -19, worst: -65 } }, other: { low75: { n: 11, y1: -2, usual1: 2, dip: -2, worst: -29 } } };
 const board = (...list) => ({ schema: 1, date: today, errors: [], backtest: past, list });
 test('市场总览：一句话结论、到位价格、过期和历史短都说清楚', async () => {
-  const p = open([], rules({ cash: 2000 }), null, { assets: board(asset({ score: 80, every: 6.2, price: 55 }), asset({ id: 'G', name: '黄金', kind: 'other', score: 67, every: 4 }), asset({ id: 'B', name: '比特币', kind: 'crypto', years: 12 }), asset({ id: 'O', name: '旧', score: 99, date: day(-20) }), asset({ id: 'U', name: '房地产<b>', group: 'A 股行业', kind: 'cn', score: 55, hot: 0 }), asset({ id: 'H', name: '能源', group: '美股行业', kind: 'us', hot: 80, every: 1 })) }); await tick();
-  const mini = p.d.querySelector('#screen-lowfreq .opp-mini').textContent; assert.match(mini, /到了五年一遇：甲 80。接近的有 2 项：黄金 67、A 股房地产<b> 55。照你的预案分批.*涨得少见地急：美股能源/); assert.doesNotMatch(mini, /旧/);
-  p.tab('scan'); const m = p.t('asMain'); assert.match(m, /甲约 6 年一遇80/); assert.match(m, /五年一遇60已到十年一遇50\.00还差 9%|五年一遇60\.00已到十年一遇50\.00还差 9%/); assert.match(m, /黄金.*没有“跌多了就会涨”的规律/); assert.match(m, /历史短，参考性低/); assert.match(m, /旧停在/);
-  assert.match(p.t('asCnHead'), /1 个 · 1 个接近或到了，最高 房地产<b> 55/); assert.match(p.t('asUsHead'), /都不到 50 分/); assert.match(p.t('asPast'), /纳指 100、恒生14\+12%\+9%-19%-65%/);
+  const p = open([], rules({ cash: 2000 }), null, { assets: board(asset({ score: 80, every: 6.2, price: 55 }), asset({ id: 'G', name: '黄金', kind: 'other', score: 78, every: 6 }), asset({ id: 'B', name: '比特币', kind: 'crypto', years: 12 }), asset({ id: 'O', name: '旧', score: 99, date: day(-20) }), asset({ id: 'U', name: '房地产<b>', group: 'A 股行业', kind: 'cn', score: 70, hot: 0 }), asset({ id: 'H', name: '能源', group: '美股行业', kind: 'us', score: 52, hot: 80, every: 3 })) }); await tick();
+  const mini = p.d.querySelector('#screen-lowfreq .opp-mini').textContent; assert.match(mini, /到了五年一遇：甲 80。接近的有 1 项：美股能源 52。照你的预案分批.*涨得少见地急：美股能源/); assert.doesNotMatch(mini, /旧|黄金|房地产/);
+  p.tab('scan'); const m = p.t('asMain'); assert.match(m, /甲约 6 年一遇80/); assert.match(m, /五年一遇60已到十年一遇50\.00还差 9%|五年一遇60\.00已到十年一遇50\.00还差 9%/); assert.match(m, /黄金.*没有“跌多了就会涨”的规律，所以只显示，不提醒/); assert.match(m, /三年一遇80/); assert.equal(m.match(/接近（三年一遇）/g).length, 1, '主要里只有比特币从 50 分起'); assert.match(p.t('asUs'), /接近（三年一遇）80/); assert.match(m, /历史短，参考性低/); assert.match(m, /旧停在/);
+  assert.match(p.t('asCnHead'), /1 个 · 都没到提醒线，最高 房地产<b> 70/); assert.match(p.t('asUsHead'), /1 个 · 1 个到了提醒线，最高 能源 52/); assert.match(p.t('asPast'), /纳指 100、恒生14\+12%\+9%-19%-65%/);
   assert.match(p.t('asPlanNow'), /预案还没写/); p.set('as_p50', '30'); p.set('as_p75', '20'); p.click('btnAsPlan'); assert.equal((p.lf().plan || { pct: [null] }).pct[0], null, '越高分比例越小，不收');
   p.set('as_p50', '0'); p.set('as_p75', '40'); p.set('as_note', '只买 <宽基>'); p.click('btnAsPlan'); assert.deepEqual(p.lf().plan, { pct: [0, 40, null], note: '只买 <宽基>' });
-  assert.match(p.t('asPlanNow'), /甲 80 分：按预案最多用现金的 40%（约 \$800）黄金 67 分：按预案不动.*你写过：只买 <宽基>/); assert.deepEqual(p.errors, []);
+  assert.match(p.t('asPlanNow'), /甲 80 分：按预案最多用现金的 40%（约 \$800）美股能源 52 分：按预案不动你写过：只买 <宽基>/); assert.deepEqual(p.errors, []);
 });
 test('市场总览：标普和沪深 300 用总分，列出每一项，各按自己的线提醒', async () => {
   const past = o => Object.assign({ since: 2011, n: 5, y1: 10, usual1: 6, y3: 35, usual3: 17, dip: -5, worst: -11, seen: '2011、2016' }, o);
   const cn = o => asset(Object.assign({ id: '000300', name: '沪深 300', score: 64, near: 65, every: 1, price: 3600, at: [3578, 3256], lines: [{ score: 65, years: 3, price: 3578, past: past() }, { score: 75, years: 4, price: 3256, past: past({ n: 4, y1: 13 }) }], parts: [{ name: '市盈率<b>', now: '13.1 倍', hit: '10.5 倍', score: 38, weight: 30 }] }, o));
   const us = o => asset(Object.assign({ id: '^GSPC', name: '标普 500', score: 74, near: 75, every: 1, price: 6000, at: [5714, 5714], basis: '2026-12', eur: { score: 60, down: 9, ret1y: 1, years: 27 }, lines: [{ score: 75, years: 8, price: 5714, past: past({ since: 1948, n: 10 }) }], parts: [{ name: '离五年高点跌', now: '19.0%', hit: '20.0%', score: 71, weight: 50 }] }, o));
   const show = async (...a) => { const p = open([], rules({ cash: 1000, plan: { pct: [10, 20, 30], note: '' } }), null, { assets: board(...a) }); await tick(); p.tab('scan'); assert.deepEqual(p.errors, []); return p; };
-  const p = await show(cn(), us()); assert.match(p.t('asHead'), /没有到五年一遇的。也没有接近的/); assert.equal(p.t('asPlanNow'), '');
+  const p = await show(cn(), us()); assert.match(p.t('asHead'), /没有到提醒线的/); assert.equal(p.t('asPlanNow'), '');
   const m = p.t('asMain'); assert.match(m, /市盈率<b>13\.1 倍10\.5 倍3830%/); assert.match(m, /总分到大约点位离现在65 分（约 3 年一遇）3,?578还差 1%75 分（约 4 年一遇）3,?256还差 10%/); assert.match(m, /2011 年以来到过 65 分 5 次（2011、2016），之后一年平均 \+10%，三年 \+35%；平常是 \+6% 和 \+17%。到线后一年内通常还会再跌 5%，最差 11%/);
   assert.match(m, /按欧元算：60 分/); assert.match(m, /十年平均盈利用的是 2026-12 的数/); assert.doesNotMatch(m, /美元升值抵掉|只看了 27 年|十年一遇|没有“跌多了就会涨”/);
   const q = await show(cn({ score: 66, every: 3 }), us({ score: 76, every: 8 })); assert.match(q.t('asHead'), /到了五年一遇：标普 500 76。接近的有 1 项：沪深 300 66/); assert.match(q.t('asMain'), /沪深 300约 3 年一遇66/);
@@ -402,8 +403,15 @@ test('防丢：iPhone 网页里打开时提醒装到桌面，图标打开或没�
   }
   const none = open([], null, null, null, null, null, { persisted: () => { throw new Error('不该问'); }, persist: () => {} }); await tick(); assert.equal(none.t('storageKeep'), ''); assert.deepEqual(none.errors, []);
 });
+test('市场总览：提醒线按类别，和发邮件的脚本是同一套', async () => {
+  const py = fs.readFileSync(path.join(__dirname, '..', 'assets_fetch.py'), 'utf8').match(/^ALERT_FROM = (\{.*\})/m)[1], from = JSON.parse(py.replace(/'/g, '"')); assert.deepEqual(from, { us: 50, crypto: 50, index: 75, cn: 75, other: 0 });
+  const kinds = Object.keys(from), scores = [49, 50, 74, 75, 99, 100], list = kinds.flatMap(k => scores.map(n => asset({ id: k + n, name: k + '-' + n + '-', kind: k, score: n })));
+  const p = open([], rules({ plan: { pct: [1, 2, 3], note: '' } }), null, { assets: board(...list) }); await tick(); p.tab('scan');
+  for (const row of p.d.querySelectorAll('#asMain .as-row')) { const [k, n] = row.textContent.split('-'), on = from[k] && n >= from[k], bar = row.querySelector('.as-bar'); assert.equal(bar.className, 'as-bar' + (!on ? '' : n >= 75 ? ' hit' : ' near'), k + n); assert.equal(bar.querySelectorAll('b').length, from[k] === 50 ? 2 : from[k] ? 1 : 0, k); assert.equal(p.t('asHead').includes(k + '-' + n + '-'), !!on, k + n); }
+  assert.doesNotMatch(p.t('asPlanNow'), /other/); assert.deepEqual(p.errors, []);
+});
 test('市场总览：都平常时说清楚不用动，读不到时提示', async () => {
-  const p = open([], rules(), null, { assets: board(asset(), asset({ id: 'Y', name: '乙' })) }); await tick(); p.tab('scan'); assert.match(p.t('asHead'), /没有到五年一遇的。也没有接近的。按月检计划走就行/); assert.equal(p.t('asPlanNow'), '');
+  const p = open([], rules(), null, { assets: board(asset(), asset({ id: 'Y', name: '乙' })) }); await tick(); p.tab('scan'); assert.match(p.t('asHead'), /没有到提醒线的。按月检计划走就行/); assert.equal(p.t('asPlanNow'), '');
   const q = open([], rules()); await tick(); q.tab('scan'); assert.match(q.t('asHead'), /没读到/);
 });
 test('每张卡片都在自己的页面里，不会露到别的页', () => {
@@ -430,22 +438,30 @@ test('两个窗口同时开：另一个窗口记的买卖，这个窗口接着�
   p.click('btnLfDone'); p.w.dispatchEvent(new p.w.Event('pagehide')); p.w.dispatchEvent(new p.w.Event('beforeunload'));
   assert.deepEqual(JSON.parse(p.w.localStorage.getItem('pwrt_positions')).map(x => x.code), ['AAA', 'NEWB']); assert.equal(p.lf().cash, 321); assert.deepEqual(p.errors, []);
 });
-test('自动行情：同一天取最后一次；A 股没有封板数据就不计分', async () => {
+test('自动行情：同一天取最后一次', async () => {
   const a = o => Object.assign({ autoGenerated: true, date: today, slot: 'T+2h', captured_at: today + 'T17:00:00+08:00', formula_version: 3, score: 50, turnoverScore: 12, breadthScore: 26, limitScore: 25, sealScore: 0, turnover: 11000, baseline: 12000, up: 3000, down: 2000, limitup: 90, limitdown: 28, mainline: '计算机', sectors: ['计算机'] }, o);
   const u = o => Object.assign({ autoGenerated: true, date: today, slot: 'T+3h', captured_at: today + 'T17:00:00-05:00', formula_version: 2, score: 88, turnoverScore: 40, vixScore: 48, turnover: 5e9, baseline: 5e9, vix: 15, mainline: '能源', sectors: ['能源'] }, o);
   const A = [a({ slot: 'T+3h', score: 41 }), a({ captured_at: today + 'T23:00:00+08:00', score: 63 })], US = [u({}), u({ slot: 'T+2h', captured_at: today + 'T23:00:00-05:00', score: 57 })];
   const p = open([pos({ code: 'AAA' })], undefined, null, { auto: { schema_version: 2, generated_at: today + 'T20:00:00+00:00', fetch_errors: { A: [], US: [] }, markets: { A: { latest: A[1], runs: A }, US: { latest: US[1], runs: US } } } }); await tick(); await tick();
   assert.equal(p.t('autoScoreA'), '63'); assert.equal(p.t('autoScoreUS'), '57'); assert.equal(p.t('autoTimeA'), today.slice(5) + ' 收盘');
   assert.match(p.t('autoMarketRuns'), /A股：.*63.*美股：.*57/); assert.doesNotMatch(p.t('autoMarketRuns'), /88|41/);
-  assert.equal(p.t('heatScoreNum'), '63'); assert.equal(p.t('sub_turnover'), '12/38'); assert.match(p.t('sub_seal'), /不计入总分/); assert.deepEqual(p.errors, []);
+  assert.match(p.t('mkScores'), /每日热度 57 分（中性）.*每日热度 63 分（偏强）/); assert.doesNotMatch(p.t('mkScores'), /88|41/); assert.deepEqual(p.errors, []);
 });
-test('大盘页：点“美股评分”能切过去，点“A股评分”能切回来', async () => {
-  const run = { autoGenerated: true, date: today, slot: 'T+3h', captured_at: today + 'T19:00:00-05:00', formula_version: 2, score: 63, turnoverScore: 15, vixScore: 48, turnover: 4e9, baseline: 4e9, vix: 15.5, mainline: '能源', sectors: ['能源'] };
-  const p = open([pos({ code: 'AAA' })], rules(), null, { auto: { schema_version: 1, generated_at: today + 'T20:00:00+00:00', fetch_errors: {}, markets: { A: { latest: null, runs: [] }, US: { latest: run, runs: [run] } } } }); await tick(); await tick(); p.tab('market');
-  const btn = m => p.d.querySelector(`#marketTabSeg [data-mtab="${m}"]`), show = id => p.d.getElementById(id).style.display !== 'none';
-  assert.deepEqual([show('marketTabA'), show('marketTabUS')], [true, false]);
-  btn('US').click(); assert.deepEqual([show('marketTabA'), show('marketTabUS'), btn('US').className, btn('A').className], [false, true, 'active', '']); assert.equal(p.t('heatScoreNumUS'), '63');
-  btn('A').click(); assert.deepEqual([show('marketTabA'), show('marketTabUS')], [true, false]); assert.deepEqual(p.errors, []);
+test('大盘页：每个市场只有一个总分，热度只占一行，没有录入框和体感', async () => {
+  const run = o => Object.assign({ autoGenerated: true, date: today, slot: 'T+3h', captured_at: today + 'T19:00:00-05:00', formula_version: 2, score: 63, mainline: '能源<b>', mainlineStage: '主升期', mainlineDays: 6, mainlineStartDate: day(-6), sectors: ['能源'] }, o);
+  const past = { since: 2011, n: 5, y1: 10, usual1: 6, y3: 35, usual3: 17, dip: -5, worst: -11, seen: '2011' }, part = [{ name: '离五年高点跌', now: '3.0%', hit: '20.0%', score: 15, weight: 50 }];
+  const us = asset({ id: '^GSPC', name: '标普 500', score: 15, near: 75, price: 6000, at: [4500, 4500], lines: [{ score: 75, years: 8, price: 4500, past }], parts: part }), cn = asset({ id: '000300', name: '沪深 300', score: 66, near: 65, every: 3, price: 3600, at: [3700, 3240], lines: [{ score: 65, years: 3, price: 3700, past }, { score: 75, years: 4, price: 3240, past }], parts: part });
+  const auto = (A, US) => ({ schema_version: 1, generated_at: today + 'T20:00:00+00:00', fetch_errors: {}, markets: { A: { latest: A[A.length - 1] || null, runs: A }, US: { latest: US[US.length - 1] || null, runs: US } } });
+  const old = [{ date: day(-30), score: 44, source: 'manual', inflow: 12 }];
+  const p = open([pos({ code: 'AAA', beta: 2 })], rules(), null, { assets: board(us, cn, asset({ id: 'GC=F', name: '黄金', kind: 'other' })), auto: auto([], [run({ date: day(-2), score: 41 }), run({ date: day(-1), score: 55 }), run()]) }, null, null, null, { pwrt_marketHistory: JSON.stringify(old) }); await tick(); await tick(); p.tab('market');
+  const s = p.d.getElementById('screen-market'), cards = [...s.querySelectorAll('.card')], big = cards.map(c => [...c.querySelectorAll('.heat-score-num')].map(x => x.textContent)); assert.deepEqual(big, [['15/100'], ['66/100']]);
+  assert.match(cards[0].textContent, /标普 500.*平常.*到 75 分（约 8 年一遇）约 4,?500 点，还差 25%/); assert.match(cards[0].textContent, /每日热度 63 分（偏强）· \d\d-\d\d · 之前 55、41 · 只供参考/);
+  assert.match(cards[1].textContent, /沪深 300.*约 3 年一遇.*到 75 分（约 4 年一遇）约 3,?240 点，还差 10%/); assert.match(cards[1].textContent, /每日热度 44 分/, '以前手动记的还在，没有新数据时照样显示');
+  assert.deepEqual([...s.querySelectorAll('.as-bar')].map(b => [b.className, b.querySelectorAll('b').length]), [['as-bar', 1], ['as-bar near', 2]]);
+  assert.equal(s.querySelectorAll('input,select,textarea,button').length, 0); assert.doesNotMatch(s.textContent, /体感|录入|存入|回溯|温度计|启动期|主升期|退潮|主线|黄金[^”]*\d/);
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem('pwrt_marketHistory')), old, '旧的手动记录不删'); assert.deepEqual(p.errors, []);
+  const q = open([], rules()); await tick(); await tick(); q.tab('market'); assert.equal((q.t('mkScores').match(/总分没读到/g) || []).length, 2); assert.equal((q.t('mkScores').match(/每日热度：还没有数据/g) || []).length, 2); assert.deepEqual(q.errors, []);
+  const r = open([], rules(), null, { assets: Object.assign(board(asset({ id: '^GSPC', score: 80, every: 9, date: day(-9), near: 75, lines: us.lines, parts: part })), { date: day(-9) }) }); await tick(); r.tab('market'); assert.match(r.t('mkScores'), /数据停在/); assert.match(r.t('mkScores'), /到了最高一档提醒线/); assert.deepEqual(r.errors, []);
 });
 test('每个分段切换按钮都接了代码', () => {
   const script = html.slice(html.indexOf('<script>')), segs = [...html.slice(0, html.indexOf('<script>')).matchAll(/class="segmented[^"]*" id="([^"]+)"/g)].map(m => m[1]);

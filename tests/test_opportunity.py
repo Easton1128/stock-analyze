@@ -93,10 +93,10 @@ def board(**scores):
 
 
 class Alerts(unittest.TestCase):
-    def run_scores(self, scores):
+    def run_scores(self, scores, kind='us'):
         st, sent = {}, []
         for x in scores:
-            o.run_alerts({'alerts': st}, board(X=x), lambda t, b: sent.append(x), nosave)
+            o.run_alerts({'alerts': st}, board(X={'score': x, 'kind': kind}), lambda t, b: sent.append(x), nosave)
         return sent
 
     def test_score(self):
@@ -104,6 +104,15 @@ class Alerts(unittest.TestCase):
         self.assertEqual(self.run_scores([49, 51, 52, 45, 55, 76, 80, 60, 77]), [51, 76])   # 在线附近来回不重复发
         self.assertEqual(self.run_scores([80, 20, 60]), [80, 60])                            # 回落够多后重新计数
         self.assertEqual(self.run_scores([76, 100, 90, 100]), [76, 100])                     # 到十年一遇再发一次
+
+    def test_lines_by_kind(self):
+        self.assertEqual({x[3] for x in a.ASSETS}, set(a.ALERT_FROM))                        # 每一类都定了线
+        got = {k: self.run_scores([49, 50, 74, 75, 100], k) for k in a.ALERT_FROM}
+        self.assertEqual(got, {'us': [50, 75, 100], 'crypto': [50, 75, 100], 'index': [75, 100], 'cn': [75, 100], 'other': []})
+        st = {'levels': {'X': 50, 'Y': 50}}                                                  # 以前按 50 分发过的：国债不再发，A 股行业到 75 照发
+        b = lambda y: board(X={'score': 90, 'kind': 'other'}, Y={'score': y, 'kind': 'cn'})
+        self.assertIsNone(o.plan_alerts({}, b(70), st))
+        self.assertEqual(o.plan_alerts({}, b(76), st)[0], '到五年一遇：A 股Y')
 
     def test_stock(self):
         st, sent = {}, []
@@ -120,11 +129,13 @@ class Alerts(unittest.TestCase):
         self.assertTrue(o.plan_alerts({}, board(X=80), st))
 
     def test_one_mail(self):
-        b, st = board(甲=80, 乙=55, 丙=10, 丁={'score': 90, 'date': '2026-11-01'}, 戊={'score': 60, 'kind': 'cn'}), {}
+        b, st = board(甲=80, 乙={'score': 55, 'kind': 'us'}, 丙=60, 丁={'score': 90, 'date': '2026-11-01'}, 戊={'score': 70, 'kind': 'cn'}, 己={'score': 95, 'kind': 'other'}), {}
         title, body, patch = o.plan_alerts(snap(('A', '新入围')), b, st)
-        self.assertEqual(title, '到五年一遇：甲；接近五年一遇：A 股戊、乙；个股待核实：A')      # 数据过期的丁不提醒
+        self.assertEqual(title, '到五年一遇：甲；接近五年一遇：美股乙；个股待核实：A')      # 数据过期的丁不提醒
         self.assertIn('一年后平均 +12%（平常 +9%），一年内通常还会再跌 19%，最差 65%', body)
-        self.assertEqual(patch['levels'], {'甲': 75, '乙': 50, '戊': 50})
+        self.assertEqual(patch['levels'], {'甲': 75, '乙': 50})
+        self.assertIn('黄金、美元、国债只显示不提醒', body)
+        self.assertNotRegex(body, r'\| (丙|A 股戊|己) \|')
 
     def test_asset_log(self):
         b, saved = dict(board(甲=80), funds={'checked': '2026-12-24', 'notes': {'other': '不用另找。'}, 'list': {'甲': [{'name': '基金甲', 'isin': 'IE1', 'code': 'AAA', 'at': 'Xetra', 'fee': .07, 'size': 900}]}}), []
@@ -164,7 +175,7 @@ class Alerts(unittest.TestCase):
         self.assertIn('点“保存备份”', body)
         self.assertIn('| 甲 | 80 | 41 |', o.asset_table([dict(board(甲=80)['list'][0], eur={'score': 41})]))
         self.assertIn('| 甲 | 80 | — |', body)
-        self.assertIn('没有接近五年一遇的', o.monthly(board(乙=10), date(2027, 1, 1))[1])
+        self.assertIn('没有到提醒线的', o.monthly(board(乙=60, 己={'score': 95, 'kind': 'other'}), date(2027, 1, 1))[1])
         self.assertIn('打开终端', o.monthly(None, date(2027, 1, 1))[1])
         self.assertIn('系统状态：正常\n\n[打开终端]', o.monthly(None, date(2027, 1, 1), '系统状态：正常')[1])
 
@@ -402,7 +413,7 @@ class Assets(unittest.TestCase):
         self.assertEqual((us['score'], us['near'], us['every'], us['eur']['score']), (79, 75, 8, 79))
         self.assertEqual([p['score'] for p in cn['parts']], [100, 83, 42, 0])
         self.assertEqual((cn['score'], cn['near'], cn['every'], len(cn['at'])), (63, 65, 1, 2))
-        self.assertEqual((a.level(us), a.level(cn), a.level(dict(cn, score=65)), a.level({'score': 50})), (75, 0, 65, 50))
+        self.assertEqual((a.level(us), a.level(cn), a.level(dict(cn, score=65)), a.level({'score': 50, 'kind': 'us'})), (75, 0, 65, 50))
         self.assertNotIn('parts', got['^NDX'])                      # 其他项目照旧
         self.assertEqual([p['now'] for p in cn['parts']], ['8.0%', '10.0 倍', '25.0%', '0 个'])
 

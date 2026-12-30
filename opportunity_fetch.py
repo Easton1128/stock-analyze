@@ -407,7 +407,7 @@ def plan_alerts(data, assets, st):
         near.sort(key=lambda x: -x['score'])
         hit, close = [af.label(x) for x in near if x['score'] >= 75], [af.label(x) for x in near if x['score'] < 75]
         titles += (['到五年一遇：' + '、'.join(hit)] if hit else []) + (['接近五年一遇：' + '、'.join(close)] if close else [])
-        body.append(asset_table(near) + '\n\n50 分是三年一遇（接近），75 分是五年一遇，100 分是十年一遇。提醒按美元分数；欧元分数低一截，说明一部分跌幅被美元升值抵掉了。' + parts_note(near) + '\n\n过去到过之后：\n' + history_note(assets, near) + fund_note(assets, near)
+        body.append(asset_table(near) + '\n\n50 分是三年一遇，75 分是五年一遇，100 分是十年一遇。美股行业和加密货币从 50 分起提醒，别的从 75 分起，黄金、美元、国债只显示不提醒。提醒按美元分数；欧元分数低一截，说明一部分跌幅被美元升值抵掉了。' + parts_note(near) + '\n\n过去到过之后：\n' + history_note(assets, near) + fund_note(assets, near)
                     + '\n\n怎么用：接近时只看，弄清为什么跌、现金够不够；到五年一遇再按自己事先写好的预案分批。跌得少见不等于该买。')
     asked = st.setdefault('asked', {})
     codes = {s['code'] for s in (data.get('stocks') or {}).get('list', [])}
@@ -445,9 +445,9 @@ def monthly(assets, today, status=''):
         rows = af.live(assets)
         near = [x for x in rows if af.level(x)]
         hot = [x for x in rows if x['hot'] >= 75]
-        body += ('接近或到了五年一遇的：%s。\n' % '、'.join('%s %d 分' % (af.label(x), x['score']) for x in sorted(near, key=lambda x: -x['score'])) if near else '没有接近五年一遇的，按月检计划走就行。\n')
+        body += ('接近或到了五年一遇的：%s。\n' % '、'.join('%s %d 分' % (af.label(x), x['score']) for x in sorted(near, key=lambda x: -x['score'])) if near else '没有到提醒线的，按月检计划走就行。\n')
         body += ('涨得少见地急的：%s。\n' % '、'.join(af.label(x) for x in hot) if hot else '') + '\n' + asset_table([x for x in rows if x['group'] == '主要'])
-        body += '\n\n数据到 %s。50 分是三年一遇，75 分是五年一遇。' % assets['date'] + parts_note(rows) + '\n\n'
+        body += '\n\n数据到 %s。50 分是三年一遇，75 分是五年一遇；黄金、美元、国债只显示，不算提醒。' % assets['date'] + parts_note(rows) + '\n\n'
         for x in rows:
             if x.get('basis') and (today - date.fromisoformat(x['basis'] + '-01')).days > 400:
                 body += '美股十年平均盈利停在 %s，该更新了。把这句话发给 Claude：按 README 更新股票终端的 data/us-value.json 并发布。\n\n' % x['basis']

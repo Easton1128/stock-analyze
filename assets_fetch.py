@@ -3,7 +3,7 @@
 
 低位：比近五年最高点低多少。偏热：比近一年均价高多少。
 从今天往回每 365.25 天算一段，每段取最极端的一天，排好序后第 N/T 名就是“T 年一遇”。
-分数：三年一遇 50（接近），五年一遇 75，十年一遇 100，中间按跌幅比例算。规则、回测和局限见 README。
+分数：三年一遇 50，五年一遇 75，十年一遇 100，中间按跌幅比例算。规则、回测和局限见 README。
 标普 500 和沪深 300 不用这把尺子，总分由 market_score.py 算。
 
     python assets_fetch.py              只更新 data/assets.json
@@ -25,6 +25,9 @@ CN = os.path.join(ROOT, 'data', 'cn-history.csv')       # A 股指数历史，�
 FUNDS = os.path.join(ROOT, 'data', 'eu-funds.json')           # 人工核对过的欧洲对应基金
 BACKTEST = os.path.join(ROOT, 'data', 'assets-backtest.json')
 YEAR, LEVELS, SCORES = 365.25, (3, 5, 10), (50, 75, 100)
+# 从几分起提醒，按类别定（Easton 2026-12-30）。回测里 50 分只对美股行业有用；黄金、美元、国债到了线之后反而比平常差，所以只显示不提醒（0）。
+# 标普 500 和沪深 300 用自己的线，见 market_score.py。页面 index.html 里的 AS_FROM 要和这里一样，测试会对。
+ALERT_FROM = {'us': 50, 'crypto': 50, 'index': 75, 'cn': 75, 'other': 0}
 # 代码、名称、分组、回测归类
 ASSETS = [
     ('^GSPC', '标普 500', '主要', 'index'), ('^NDX', '纳斯达克 100', '主要', 'index'), ('000300', '沪深 300', '主要', 'index'), ('^HSI', '恒生指数', '主要', 'index'),
@@ -257,9 +260,11 @@ def track(e, series):
 
 
 def level(x):
-    """到了哪一档：100、75，或者“接近”那一档（一般是 50；沪深 300 是 65，标普 500 只有 75）。"""
-    near = x.get('near', 50)
-    return 100 if x['score'] >= 100 else 75 if x['score'] >= 75 else near if x['score'] >= near else 0
+    """到了哪一档提醒线：100、75，或者“接近”那一档（美股行业和加密货币 50，沪深 300 是 65）。没到线或不提醒的类别是 0。"""
+    start = x['near'] if x.get('parts') else ALERT_FROM[x['kind']]
+    if not start or x['score'] < start:
+        return 0
+    return 100 if x['score'] >= 100 else 75 if x['score'] >= 75 else start
 
 
 def add_log(assets, rows):
