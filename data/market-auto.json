@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-31T05:06:06+00:00",
+  "generated_at": "2026-12-31T17:01:28+00:00",
   "markets": {
     "A": {
       "latest": {
@@ -1567,7 +1567,9 @@
     }
   },
   "fetch_errors": {
-    "A": [],
+    "A": [
+      "A: A 股行情两个来源都失败：sina-public: <urlopen error _ssl.c:1130: The handshake operation timed out>；eastmoney-public-fallback: HTTP Error 502: Bad Gateway"
+    ],
     "US": []
   }
 }
